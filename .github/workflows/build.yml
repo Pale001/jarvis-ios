@@ -1,0 +1,42 @@
+name: Build IPA
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Installa XcodeGen
+        run: brew install xcodegen
+
+      - name: Genera il progetto Xcode
+        run: xcodegen generate
+
+      - name: Compila (senza firma)
+        run: |
+          xcodebuild -project Jarvis.xcodeproj -target Jarvis -configuration Release \
+            -sdk iphoneos SYMROOT="$PWD/build" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Firma ad-hoc con le entitlement (le userà Sideloadly/AltStore)
+        run: |
+          APP="build/Release-iphoneos/Jarvis.app"
+          codesign -f -s - --entitlements Support/JarvisWidget.entitlements "$APP/PlugIns/JarvisWidget.appex"
+          codesign -f -s - --entitlements Support/Jarvis.entitlements "$APP"
+
+      - name: Crea il file IPA
+        run: |
+          mkdir -p Payload
+          cp -R build/Release-iphoneos/Jarvis.app Payload/
+          zip -qry Jarvis.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Jarvis-ipa
+          path: Jarvis.ipa

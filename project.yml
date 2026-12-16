@@ -1,0 +1,55 @@
+name: Jarvis
+options:
+  bundleIdPrefix: com.filippopiovosi
+  deploymentTarget:
+    iOS: "17.0"
+settings:
+  base:
+    MARKETING_VERSION: "0.1"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1"
+targets:
+  Jarvis:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+      - path: Shared
+      - path: web
+        type: folder
+    info:
+      path: Support/App-Info.plist
+      properties:
+        CFBundleDisplayName: Jarvis
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+    entitlements:
+      path: Support/Jarvis.entitlements
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.filippopiovosi.jarvis
+    dependencies:
+      - target: JarvisWidget
+  JarvisWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widget
+      - path: Shared
+    info:
+      path: Support/Widget-Info.plist
+      properties:
+        CFBundleDisplayName: Jarvis
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: Support/JarvisWidget.entitlements
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.filippopiovosi.jarvis.widget

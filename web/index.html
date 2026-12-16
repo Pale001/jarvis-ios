@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Jarvis – prova</title>
+<style>
+  :root { color-scheme: light dark; --bg:#f2f2f7; --card:#fff; --ink:#111; --muted:#6b6b70; --accent:#0a84ff; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#000; --card:#1c1c1e; --ink:#f2f2f7; --muted:#98989f; } }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin:0; font:17px -apple-system, system-ui, sans-serif; background:var(--bg); color:var(--ink);
+         padding: calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 24px); }
+  h1 { font-size:34px; margin:8px 4px 20px; }
+  .card { background:var(--card); border-radius:14px; padding:16px; margin-bottom:16px; }
+  .card h2 { font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:0 0 10px; font-weight:600; }
+  .row { display:flex; justify-content:space-between; gap:12px; padding:6px 0; }
+  .row span:last-child { color:var(--muted); text-align:right; word-break:break-all; }
+  input { width:100%; font:inherit; padding:12px; border-radius:10px; border:1px solid rgba(128,128,128,.3);
+          background:transparent; color:inherit; margin-bottom:10px; }
+  button { width:100%; font:inherit; font-weight:600; padding:13px; border:0; border-radius:12px; background:var(--accent); color:#fff; }
+  button:active { opacity:.7; }
+  .ok { color:#30d158 !important; }
+  .ko { color:#ff453a !important; }
+  #log { font-size:15px; color:var(--muted); min-height:1.3em; margin:4px 4px 0; }
+</style>
+</head>
+<body>
+  <h1>Jarvis</h1>
+
+  <div class="card">
+    <h2>Diagnostica</h2>
+    <div class="row"><span>App nativa</span><span id="native">…</span></div>
+    <div class="row"><span>Condivisione col widget</span><span id="groupok">…</span></div>
+    <div class="row"><span>App Group</span><span id="group">…</span></div>
+    <div class="row"><span>Versione</span><span id="version">…</span></div>
+  </div>
+
+  <div class="card">
+    <h2>Widget</h2>
+    <input id="text" value="Ciao Filippo, sono Jarvis" placeholder="Scrivi qualcosa per il widget">
+    <button id="send">Invia al widget</button>
+  </div>
+
+  <div class="card">
+    <h2>Notifica locale</h2>
+    <button id="notify">Notifica tra 10 secondi</button>
+  </div>
+
+  <div id="log"></div>
+
+<script>
+  const bridge = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.jarvis;
+  const $ = id => document.getElementById(id);
+  const log = t => { $('log').textContent = t; };
+
+  async function call(msg) {
+    if (!bridge) throw new Error("questa pagina non è dentro l'app nativa");
+    return bridge.postMessage(msg);
+  }
+
+  async function diagnostics() {
+    if (!bridge) { $('native').textContent = 'No'; $('native').className = 'ko'; return; }
+    $('native').textContent = 'Sì'; $('native').className = 'ok';
+    try {
+      const d = await call({ type: 'diagnostics' });
+      $('group').textContent = d.appGroup;
+      $('groupok').textContent = d.appGroupOK ? 'OK' : 'Non disponibile';
+      $('groupok').className = d.appGroupOK ? 'ok' : 'ko';
+      $('version').textContent = d.version;
+    } catch (e) { log('Errore: ' + (e.message || e)); }
+  }
+
+  $('send').onclick = async () => {
+    try {
+      const r = await call({ type: 'widget', text: $('text').value });
+      log(r.saved ? 'Inviato. Guarda il widget sulla Home.' : 'Non salvato: la condivisione col widget non è disponibile.');
+    } catch (e) { log('Errore: ' + (e.message || e)); }
+  };
+
+  $('notify').onclick = async () => {
+    try {
+      const r = await call({ type: 'notify', title: 'Jarvis', body: 'Le notifiche locali funzionano.', seconds: 10 });
+      log(r.scheduled ? 'Notifica programmata: arriva tra 10 secondi.' : 'Permesso negato: attivalo in Impostazioni › Jarvis › Notifiche.');
+    } catch (e) { log('Errore: ' + (e.message || e)); }
+  };
+
+  diagnostics();
+</script>
+</body>
+</html>
