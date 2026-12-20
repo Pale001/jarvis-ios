@@ -45,6 +45,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, UNUserNotificatio
             replyHandler([
                 "appGroup": AppGroup.id,
                 "appGroupOK": AppGroup.isAvailable,
+                "profileGroups": AppGroup.provisionedGroups.isEmpty ? "nessuno" : AppGroup.provisionedGroups.joined(separator: ", "),
                 "version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
             ], nil)
 

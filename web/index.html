@@ -32,6 +32,7 @@
     <div class="row"><span>App nativa</span><span id="native">…</span></div>
     <div class="row"><span>Condivisione col widget</span><span id="groupok">…</span></div>
     <div class="row"><span>App Group</span><span id="group">…</span></div>
+    <div class="row"><span>Gruppi nel profilo</span><span id="profile">…</span></div>
     <div class="row"><span>Versione</span><span id="version">…</span></div>
   </div>
 
@@ -67,6 +68,7 @@
       $('groupok').textContent = d.appGroupOK ? 'OK' : 'Non disponibile';
       $('groupok').className = d.appGroupOK ? 'ok' : 'ko';
       $('version').textContent = d.version;
+      $('profile').textContent = d.profileGroups;
     } catch (e) { log('Errore: ' + (e.message || e)); }
   }
 
