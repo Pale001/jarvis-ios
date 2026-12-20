@@ -56,6 +56,9 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDeleg
             let text = (body["text"] as? String) ?? ""
             share(name: name, text: text, replyHandler: replyHandler)
 
+        case "alarm":
+            JarvisAlarms.handle(body, reply: replyHandler)
+
         case "notify":
             let title = body["title"] as? String ?? "Jarvis"
             let text = body["body"] as? String ?? ""

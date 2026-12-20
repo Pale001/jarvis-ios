@@ -2428,7 +2428,7 @@ function qTimer(){const P=[1,3,5,10,15,25];
   '<div class="btns"><button class="btn" type="submit" name="where" value="qui">Avvia in Jarvis</button><button class="btn ghost" type="submit" name="where" value="ios">Avvia sul Timer di iOS</button><button class="btn ghost" type="button" data-a="closeSheet">Chiudi</button></div></form>'+
   '<p class="sim">In Jarvis il timer suona e te lo dice a voce solo se l\'app è aperta. Quello di iOS suona sempre, anche a telefono bloccato: per cose importanti usa quello.</p>')}
 FORMS.tmr=(f,fd,g,ev)=>{const m=num(g("m"));if(!m||m<=0){toast("Scrivi quanti minuti");return "fail"}const where=(ev&&ev.submitter&&ev.submitter.value)||"qui";
-  if(where==="ios"){iosOpen(SC("Jarvis Timer",String(Math.round(m*60))),"parte il Timer di iOS per "+minsTxt(m));return}
+  if(where==="ios"){const nb=(window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.jarvis);if(nb){nb.postMessage({type:"alarm",id:"timer",fireIn:Math.round(m*60),label:g("l")||"Timer"}).then(r=>toast(r&&r.ok?"Suona tra "+minsTxt(m):"Timer non impostato"),()=>toast("Timer non impostato"));return}iosOpen(SC("Jarvis Timer",String(Math.round(m*60))),"parte il Timer di iOS per "+minsTxt(m));return}
   toast(timerStart(m,g("l")))};
 EXT.qTimer=()=>qTimer();
 EXT.tmrGo=(el,m)=>{toast(timerStart(+m,""));closeSheet();render()};
@@ -2455,11 +2455,11 @@ function alSheet(a){const isNew=!a;a=a||{id:"",time:"07:00",label:"",days:[],on:
 FORMS.al=(f,fd,g)=>{if(!/^\d{2}:\d{2}$/.test(g("time"))){toast("Scegli l'ora");return "fail"}S.alarms=S.alarms||[];
   const data={time:g("time"),label:g("label"),days:fd.getAll("d"),on:true};let a=S.alarms.find(x=>x.id===f.dataset.id);if(a)Object.assign(a,data);else{a=Object.assign({id:uid()},data);S.alarms.push(a)}
   if(fd.get("ios"))setTimeout(()=>alIos(a),50);else toast("Sveglia salvata · prossima "+nextAlarmTxt())};
-function alIos(a){iosOpen(SC("Jarvis Sveglia",a.time+"|"+(a.label||"Jarvis")+"|"+a.days.join(",")),"crea la sveglia delle "+a.time+" nell'app Orologio")}
+function alIos(a){const nb=(window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.jarvis);if(nb){nb.postMessage({type:"alarm",id:a.id,time:a.time,label:a.label||"Jarvis",days:a.days||[]}).then(r=>toast(r&&r.ok?"Sveglia delle "+a.time+" impostata sull'iPhone":(r&&r.reason==="permesso"?"Consenti le sveglie in Impostazioni › Jarvis":"Sveglia non impostata: "+((r&&r.reason)||""))),()=>toast("Sveglia non impostata"));return}iosOpen(SC("Jarvis Sveglia",a.time+"|"+(a.label||"Jarvis")+"|"+a.days.join(",")),"crea la sveglia delle "+a.time+" nell'app Orologio")}
 EXT.alIos=(el,id)=>alIos(S.alarms.find(a=>a.id===id));
-DELMSG.al="Eliminare la sveglia?";DELS.al=v=>{S.alarms=S.alarms.filter(a=>a.id!==v);closeSheet()};
+DELMSG.al="Eliminare la sveglia?";function alCancel(id){const nb=(window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.jarvis);if(nb)nb.postMessage({type:"alarm",id:id,cancel:true}).catch(()=>{})}DELS.al=v=>{alCancel(v);S.alarms=S.alarms.filter(a=>a.id!==v);closeSheet()};
 EXT.qAlarm=()=>qAlarm();EXT.alNew=()=>alSheet(null);EXT.alEdit=(el,id)=>alSheet(S.alarms.find(a=>a.id===id));
-CHANGES.alOn=el=>{const a=S.alarms.find(x=>x.id===el.dataset.id);a.on=el.checked;save();render();qAlarm(true)};
+CHANGES.alOn=el=>{const a=S.alarms.find(x=>x.id===el.dataset.id);a.on=el.checked;if((window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.jarvis)){if(a.on)alIos(a);else alCancel(a.id)}save();render();qAlarm(true)};
 
 /* ---------- Motore: suona timer e sveglie ad app aperta ---------- */
 function ring(msg){beep();setTimeout(beep,900);setTimeout(beep,1800);try{navigator.vibrate&&navigator.vibrate([300,150,300])}catch(e){}
@@ -2487,7 +2487,7 @@ function jvRun(raw){const t=raw.trim(),l=t.toLowerCase().replace(/[!?]+$/,"").tr
     let n=toNum(m[1]);if(n==null)return{msg:"Non ho capito quanto lungo. Prova: timer 10 minuti."};const u=m[2]||"min";if(/^s/.test(u))n=n/60;if(/^(ore|ora|h)$/.test(u))n=n*60;return{msg:timerStart(n,m[3]||"")}}
   if(m=l.match(/^(?:metti |imposta |crea )?(?:una )?sveglia(?: alle| per le| a| per)?\s+(\d{1,2})(?:[:.](\d{2}))?(?:\s+(?:per|di)\s+(.+))?$/)){
     const h=+m[1],mi=+(m[2]||0);if(h>23||mi>59)return{msg:"Quell'ora non esiste."};const a={id:uid(),time:pad2(h)+":"+pad2(mi),label:m[3]||"",days:[],on:true};S.alarms=S.alarms||[];S.alarms.push(a);setTimeout(()=>alIos(a),400);
-    return{msg:"Sveglia alle "+a.time+" salvata. Ti apro anche il comando per metterla su iOS.",undo:()=>{S.alarms=S.alarms.filter(x=>x.id!==a.id)}}}
+    return{msg:"Sveglia alle "+a.time+" salvata. La metto anche sull'iPhone.",undo:()=>{S.alarms=S.alarms.filter(x=>x.id!==a.id)}}}
   if(m=l.match(/^(?:ho )?(?:spesa|spesi|speso|pagato|uscita)\s+([\d.,]+)\s*(?:€|euro|eur)?\s*(?:per|al|alla|allo|da|di|in|a)?\s*(.*)$/)){
     const v=toNum(m[1]);if(!v)return{msg:"Quanto hai speso?"};const d=(m[2]||"").trim(),cat=guessCat(d),tx={id:uid(),date:T,time:nowHM(),amount:-v,merchant:d?d.charAt(0).toUpperCase()+d.slice(1):"Spesa",catId:cat,accId:(S.fin.accounts[0]||{}).id,note:"",src:"jarvis",pending:false};S.fin.tx.push(tx);
     return{msg:"Registrata una spesa di "+fmtN(v)+" euro in "+fCat(cat).name+".",undo:()=>{S.fin.tx=S.fin.tx.filter(x=>x.id!==tx.id)}}}
