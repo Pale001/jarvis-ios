@@ -1,6 +1,5 @@
 import SwiftUI
 import WebKit
-import WidgetKit
 import UserNotifications
 
 /// Mostra l'interfaccia HTML di Jarvis (cartella web/) e le dà accesso alle funzioni native.
@@ -9,12 +8,20 @@ struct WebContainer: UIViewRepresentable {
 
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
+        config.allowsInlineMediaPlayback = true
         config.userContentController.addScriptMessageHandler(
             context.coordinator, contentWorld: .page, name: "jarvis")
+        config.userContentController.addUserScript(WKUserScript(
+            source: "window.__jarvisNative = true;",
+            injectionTime: .atDocumentStart, forMainFrameOnly: true))
 
         let view = WKWebView(frame: .zero, configuration: config)
         view.isOpaque = false
         view.backgroundColor = .systemBackground
+        view.navigationDelegate = context.coordinator
+        view.uiDelegate = context.coordinator
+        view.allowsBackForwardNavigationGestures = false
+        context.coordinator.webView = view
 
         UNUserNotificationCenter.current().delegate = context.coordinator
 
@@ -29,7 +36,10 @@ struct WebContainer: UIViewRepresentable {
 
 /// Il "ponte": la pagina chiama window.webkit.messageHandlers.jarvis.postMessage({...})
 /// e riceve una risposta come Promise.
-final class Bridge: NSObject, WKScriptMessageHandlerWithReply, UNUserNotificationCenterDelegate {
+final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelegate, WKUIDelegate, UNUserNotificationCenterDelegate {
+    weak var webView: WKWebView?
+
+    // MARK: Messaggi dalla pagina
 
     func userContentController(_ userContentController: WKUserContentController,
                                didReceive message: WKScriptMessage,
@@ -41,19 +51,10 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, UNUserNotificatio
         }
 
         switch type {
-        case "diagnostics":
-            replyHandler([
-                "appGroup": AppGroup.id,
-                "appGroupOK": AppGroup.isAvailable,
-                "profileGroups": AppGroup.provisionedGroups.isEmpty ? "nessuno" : AppGroup.provisionedGroups.joined(separator: ", "),
-                "version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
-            ], nil)
-
-        case "widget":
-            let text = body["text"] as? String ?? ""
-            SharedStore.save(WidgetMessage(text: text, date: Date()))
-            WidgetCenter.shared.reloadAllTimelines()
-            replyHandler(["saved": AppGroup.isAvailable], nil)
+        case "share":
+            let name = (body["name"] as? String) ?? "jarvis.json"
+            let text = (body["text"] as? String) ?? ""
+            share(name: name, text: text, replyHandler: replyHandler)
 
         case "notify":
             let title = body["title"] as? String ?? "Jarvis"
@@ -84,7 +85,70 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, UNUserNotificatio
         }
     }
 
-    /// Mostra la notifica anche con l'app aperta.
+    /// Salva il testo in un file temporaneo e apre il menu Condividi di iOS.
+    private func share(name: String, text: String, replyHandler: @escaping (Any?, String?) -> Void) {
+        let safeName = name.replacingOccurrences(of: "/", with: "-")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(safeName)
+        do {
+            try text.write(to: url, atomically: true, encoding: .utf8)
+        } catch {
+            replyHandler(nil, "Impossibile creare il file")
+            return
+        }
+        DispatchQueue.main.async {
+            guard let presenter = self.topViewController() else {
+                replyHandler(nil, "Nessuna finestra")
+                return
+            }
+            let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+            sheet.completionWithItemsHandler = { _, completed, _, _ in
+                replyHandler(["shared": completed], nil)
+            }
+            if let pop = sheet.popoverPresentationController, let view = self.webView {
+                pop.sourceView = view
+                pop.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.maxY - 80, width: 1, height: 1)
+            }
+            presenter.present(sheet, animated: true)
+        }
+    }
+
+    private func topViewController() -> UIViewController? {
+        let scene = UIApplication.shared.connectedScenes.first { $0.activationState == .foregroundActive } as? UIWindowScene
+        var top = scene?.windows.first { $0.isKeyWindow }?.rootViewController
+        while let presented = top?.presentedViewController { top = presented }
+        return top
+    }
+
+    // MARK: Link esterni (Comandi Rapidi, telefono, mail, siti)
+
+    func webView(_ webView: WKWebView,
+                 decidePolicyFor navigationAction: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        guard let url = navigationAction.request.url, let scheme = url.scheme?.lowercased() else {
+            decisionHandler(.allow); return
+        }
+        if scheme == "file" || scheme == "about" || scheme == "data" || scheme == "blob" {
+            decisionHandler(.allow); return
+        }
+        if (scheme == "http" || scheme == "https") && navigationAction.navigationType != .linkActivated
+            && navigationAction.targetFrame != nil {
+            decisionHandler(.allow); return   // font e risorse caricate dalla pagina
+        }
+        UIApplication.shared.open(url)
+        decisionHandler(.cancel)
+    }
+
+    /// Link con target="_blank" o window.open: li apre fuori dall'app.
+    func webView(_ webView: WKWebView,
+                 createWebViewWith configuration: WKWebViewConfiguration,
+                 for navigationAction: WKNavigationAction,
+                 windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if let url = navigationAction.request.url { UIApplication.shared.open(url) }
+        return nil
+    }
+
+    // MARK: Notifiche anche con l'app aperta
+
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {

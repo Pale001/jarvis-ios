@@ -27,7 +27,6 @@ jobs:
       - name: Firma ad-hoc con le entitlement (le userà Sideloadly/AltStore)
         run: |
           APP="build/Release-iphoneos/Jarvis.app"
-          codesign -f -s - --entitlements Support/JarvisWidget.entitlements "$APP/PlugIns/JarvisWidget.appex"
           codesign -f -s - --entitlements Support/Jarvis.entitlements "$APP"
 
       - name: Crea il file IPA

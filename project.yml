@@ -5,7 +5,7 @@ options:
     iOS: "17.0"
 settings:
   base:
-    MARKETING_VERSION: "0.2"
+    MARKETING_VERSION: "1.0"
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "5.0"
     TARGETED_DEVICE_FAMILY: "1"
@@ -18,6 +18,7 @@ targets:
       - path: Shared
       - path: web
         type: folder
+      - path: Assets.xcassets
     info:
       path: Support/App-Info.plist
       properties:
@@ -25,6 +26,10 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
+        NSMicrophoneUsageDescription: Jarvis usa il microfono per i comandi vocali.
+        NSSpeechRecognitionUsageDescription: Jarvis trascrive i comandi vocali.
+        NSCameraUsageDescription: Jarvis usa la fotocamera per le foto dei progressi.
+        NSPhotoLibraryUsageDescription: Jarvis usa le foto per i progressi e gli allegati.
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
     entitlements:
@@ -32,24 +37,4 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.filippopiovosi.jarvis
-    dependencies:
-      - target: JarvisWidget
-  JarvisWidget:
-    type: app-extension
-    platform: iOS
-    sources:
-      - path: Widget
-      - path: Shared
-    info:
-      path: Support/Widget-Info.plist
-      properties:
-        CFBundleDisplayName: Jarvis
-        CFBundleShortVersionString: $(MARKETING_VERSION)
-        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        NSExtension:
-          NSExtensionPointIdentifier: com.apple.widgetkit-extension
-    entitlements:
-      path: Support/JarvisWidget.entitlements
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.filippopiovosi.jarvis.widget
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
