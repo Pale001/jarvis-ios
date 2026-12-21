@@ -22,6 +22,13 @@ struct WebContainer: UIViewRepresentable {
         view.uiDelegate = context.coordinator
         view.allowsBackForwardNavigationGestures = false
         context.coordinator.webView = view
+        Bridge.current = context.coordinator
+        JarvisDictation.shared.send = { [weak view] kind, text in
+            let payload: [String: String] = ["kind": kind, "text": text]
+            guard let data = try? JSONSerialization.data(withJSONObject: payload),
+                  let json = String(data: data, encoding: .utf8) else { return }
+            view?.evaluateJavaScript("window.__jarvisDict && window.__jarvisDict(\(json))")
+        }
 
         UNUserNotificationCenter.current().delegate = context.coordinator
 
@@ -38,6 +45,27 @@ struct WebContainer: UIViewRepresentable {
 /// e riceve una risposta come Promise.
 final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelegate, WKUIDelegate, UNUserNotificationCenterDelegate {
     weak var webView: WKWebView?
+    static weak var current: Bridge?
+    private var pendingURLs: [URL] = []
+    private var loaded = false
+
+    /// Link jarvis://… (per esempio la risposta di Claude dal comando rapido): li passa alla pagina.
+    func deliver(_ url: URL) {
+        guard loaded, let webView else { pendingURLs.append(url); return }
+        guard let data = try? JSONSerialization.data(withJSONObject: [url.absoluteString]),
+              let json = String(data: data, encoding: .utf8) else { return }
+        webView.evaluateJavaScript("window.__jarvisURL && window.__jarvisURL(\(json)[0])")
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        loaded = true
+        let urls = pendingURLs; pendingURLs = []
+        urls.forEach(deliver)
+    }
+
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        loaded = false
+    }
 
     // MARK: Messaggi dalla pagina
 
@@ -55,6 +83,26 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDeleg
             let name = (body["name"] as? String) ?? "jarvis.json"
             let text = (body["text"] as? String) ?? ""
             share(name: name, text: text, replyHandler: replyHandler)
+
+        case "speak":
+            JarvisSpeaker.shared.speak((body["text"] as? String) ?? "")
+            replyHandler(["ok": true], nil)
+
+        case "stopSpeak":
+            JarvisSpeaker.shared.stop()
+            replyHandler(["ok": true], nil)
+
+        case "dictStart":
+            JarvisDictation.shared.start(reply: replyHandler)
+
+        case "dictStop":
+            JarvisDictation.shared.stop()
+            replyHandler(["ok": true], nil)
+
+        case "unnotify":
+            let id = (body["id"] as? String) ?? ""
+            UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [id])
+            replyHandler(["ok": true], nil)
 
         case "alarm":
             JarvisAlarms.handle(body, reply: replyHandler)
@@ -74,7 +122,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDeleg
                 content.body = text
                 content.sound = .default
                 let trigger = UNTimeIntervalNotificationTrigger(timeInterval: seconds, repeats: false)
-                let request = UNNotificationRequest(identifier: UUID().uuidString,
+                let request = UNNotificationRequest(identifier: (body["id"] as? String) ?? UUID().uuidString,
                                                     content: content, trigger: trigger)
                 center.add(request) { error in
                     DispatchQueue.main.async {

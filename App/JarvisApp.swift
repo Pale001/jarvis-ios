@@ -6,6 +6,7 @@ struct JarvisApp: App {
         WindowGroup {
             WebContainer()
                 .ignoresSafeArea()
+                .onOpenURL { url in Bridge.current?.deliver(url) }
         }
     }
 }

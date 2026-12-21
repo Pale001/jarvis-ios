@@ -5,8 +5,8 @@ options:
     iOS: "17.0"
 settings:
   base:
-    MARKETING_VERSION: "1.1"
-    CURRENT_PROJECT_VERSION: "1"
+    MARKETING_VERSION: "3.0"
+    CURRENT_PROJECT_VERSION: "3"
     SWIFT_VERSION: "5.0"
     TARGETED_DEVICE_FAMILY: "1"
 targets:
@@ -31,6 +31,12 @@ targets:
         NSSpeechRecognitionUsageDescription: Jarvis trascrive i comandi vocali.
         NSCameraUsageDescription: Jarvis usa la fotocamera per le foto dei progressi.
         NSPhotoLibraryUsageDescription: Jarvis usa le foto per i progressi e gli allegati.
+        CFBundleURLTypes:
+          - CFBundleURLName: com.filippopiovosi.jarvis
+            CFBundleURLSchemes:
+              - jarvis
+        LSApplicationQueriesSchemes:
+          - shortcuts
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
     entitlements:
