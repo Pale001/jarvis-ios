@@ -21,6 +21,10 @@ struct WebContainer: UIViewRepresentable {
         view.navigationDelegate = context.coordinator
         view.uiDelegate = context.coordinator
         view.allowsBackForwardNavigationGestures = false
+        // niente zoom: né con il doppio tocco né con due dita
+        view.scrollView.minimumZoomScale = 1
+        view.scrollView.maximumZoomScale = 1
+        view.scrollView.bouncesZoom = false
         context.coordinator.webView = view
         Bridge.current = context.coordinator
         JarvisDictation.shared.send = { [weak view] kind, text in
@@ -60,6 +64,8 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDeleg
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         loaded = true
+        webView.scrollView.pinchGestureRecognizer?.isEnabled = false
+        webView.scrollView.setZoomScale(1, animated: false)
         let urls = pendingURLs; pendingURLs = []
         urls.forEach(deliver)
         if let f = pendingFile, webView.url?.lastPathComponent == "index.html" {

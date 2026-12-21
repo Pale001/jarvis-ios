@@ -2,7 +2,7 @@
 <html lang="it">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Jarvis</title>
 <meta name="claude:search" content="Versione di prova di un'app personale tipo assistente per iPhone: giornata, calendario a blocchi, attività, note collegate, timer Focus stile Pomodoro, comandi scritti o dettati in italiano e domande a Claude. Stile minimal bianco e nero con un accento blu, barra in basso a cinque voci. Simile a Todoist, Craft e Focus Keeper in un'unica app.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
@@ -11,6 +11,7 @@
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 *{box-sizing:border-box;min-width:0}
+html{touch-action:manipulation;-webkit-text-size-adjust:100%}input,textarea,select{font-size:16px!important}[data-a]{cursor:pointer;touch-action:manipulation}button,a,label{-webkit-user-select:none;user-select:none}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Inter,-apple-system,"SF Pro Text",system-ui,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
 button,input,textarea,select{font:inherit;color:inherit}
 button{cursor:pointer;border:0;background:none;padding:0}
@@ -848,6 +849,7 @@ function saveNote() {
   if (!sheetKind.startsWith('nota:')) return; const n = S.notes.find(x => x.id === sheetKind.slice(5)); if (!n) return;
   const t = $('#nt'), g = $('#ntag'), b = $('#nb'); if (!t) return;
   n.t = t.value.trim(); n.tags = g.value.split(',').map(s => s.trim().replace(/^#/, '')).filter(Boolean); n.b = b.value; n.u = Date.now(); save();
+  const l = $('#nlistv'); if (l) l.innerHTML = noteList();
 }
 
 /* ---------- events ---------- */
@@ -992,6 +994,7 @@ fab.addEventListener('click', () => { if (!long) openVoce(); });
 render();
 if (S.focus.run) { if (S.focus.end <= Date.now()) phaseDone(); else loop(); }
 setInterval(() => { if (S.tab === 'oggi' && !sheetKind) render(); }, 60000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !sheetKind) render(); });
 }
 </script>
 </body>
