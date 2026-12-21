@@ -51,6 +51,7 @@ nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:6;background:color-mix(i
 nav.tabs div{max-width:480px;margin:0 auto;display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
 nav.tabs button{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;color:var(--mut);min-height:50px;justify-content:center}
 nav.tabs button[aria-current=page]{color:var(--ink);font-weight:600}
+.fab2{position:fixed;bottom:calc(91px + env(safe-area-inset-bottom));right:calc(max(20px,calc(50vw - 220px)) + 70px);width:48px;height:48px;border-radius:999px;background:var(--card);color:var(--ink);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;box-shadow:0 4px 14px rgba(0,0,0,.12);z-index:5}
 .scrim{position:fixed;inset:0;background:rgba(0,0,0,.38);z-index:10;display:none}
 .sheet{position:fixed;left:0;right:0;bottom:0;z-index:11;max-width:480px;margin:0 auto;background:var(--bg);border-radius:24px 24px 0 0;max-height:92vh;overflow:auto;padding:10px 20px calc(24px + env(safe-area-inset-bottom));display:none;flex-direction:column;gap:16px}
 .open .scrim{display:block}.open .sheet{display:flex}
@@ -70,6 +71,10 @@ body.fz nav.tabs{background:#111113;border-color:#26262A}body.fz nav.tabs button
 
 <button class="fab" id="fab" aria-label="Aggiungi: tocca per scrivere, tieni premuto per parlare">
   <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+</button>
+
+<button class="fab2" id="fab2" data-a="spazi" aria-label="Spazi e azioni rapide">
+  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="2"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="2"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="2"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="2"/></svg>
 </button>
 
 <nav class="tabs" aria-label="Sezioni"><div id="tabs"></div></nav>
@@ -317,7 +322,7 @@ const describe = r => {
 };
 
 /* ---------- views ---------- */
-const head = (title, extra = '') => `<div class="top"><div class="row sp">${modeSeg()}<div class="row" style="gap:8px">${extra}<button class="ib" data-a="spazi" aria-label="Spazi e azioni rapide">${svg('grid', 20)}</button><button class="ib dk" data-a="claude" aria-label="Chiedi a Claude">${svg('spark', 20)}</button></div></div>${title}</div>`;
+const head = (title, extra = '') => `<div class="top"><div class="row sp">${modeSeg()}<div class="row" style="gap:8px">${extra}</div></div>${title}</div>`;
 const modeSeg = () => `<div class="seg" role="group" aria-label="Modalità"><button data-a="mode" data-v="p" aria-pressed="${S.mode === 'p'}">Personale</button><button data-a="mode" data-v="l" aria-pressed="${S.mode === 'l'}">Lavoro</button></div>`;
 const taskRow = (k, meta = true, del = S.tab === 'att') => {
   const late = !k.done && k.d && k.d < today();
@@ -356,7 +361,7 @@ function vCal() {
   const unplanned = S.tasks.filter(x => inMode(x) && !x.done && x.d === k && !x.h);
   const toY = hm => { const [h, m] = hm.split(':').map(Number); return (h + m / 60 - H0) * PX; };
   const now = new Date(); const nowY = k === today() ? toY(pad(now.getHours()) + ':' + pad(now.getMinutes())) : -1;
-  return `<div class="top"><div class="row sp"><h1>${esc(MM[base.getMonth()].replace(/^./, c => c.toUpperCase()))}</h1><div class="row" style="gap:8px"><button class="chip" data-a="day" data-v="${today()}">Oggi</button><button class="ib dk" data-a="claude" aria-label="Chiedi a Claude">${svg('spark', 20)}</button></div></div>
+  return `<div class="top"><div class="row sp"><h1>${esc(MM[base.getMonth()].replace(/^./, c => c.toUpperCase()))}</h1><div class="row" style="gap:8px"><button class="chip" data-a="day" data-v="${today()}">Oggi</button></div></div>
   <div class="row sp"><button class="ib" style="background:none" data-a="day" data-v="${addDays(mon, -7)}" aria-label="Settimana precedente">${svg('back', 18, 2)}</button><div style="flex:1;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));text-align:center">${days.map(d => { const x = fromKey(d), sel = d === k; return `<button data-a="day" data-v="${d}" style="display:flex;flex-direction:column;align-items:center;gap:4px;font-size:11px;color:var(--mut);min-height:52px" aria-pressed="${sel}"><span>${'LMMGVSD'[(x.getDay() + 6) % 7]}</span><span style="width:32px;height:32px;border-radius:999px;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:600;${sel ? 'background:var(--inv);color:var(--invt)' : 'color:var(--ink)'}${d === today() && !sel ? ';box-shadow:inset 0 0 0 1.5px var(--acc)' : ''}">${x.getDate()}</span></button>`; }).join('')}</div><button class="ib" style="background:none;transform:scaleX(-1)" data-a="day" data-v="${addDays(mon, 7)}" aria-label="Settimana successiva">${svg('back', 18, 2)}</button></div>
   ${unplanned.length ? `<div class="card" style="border-style:dashed;padding:10px 12px"><div class="row sp" style="margin-bottom:6px"><span class="sm"><b style="font-weight:600">${unplanned.length} da pianificare</b> <span class="mut">· tocca una, o</span></span>${k === today() ? '<button class="chip" data-a="planday" style="color:var(--acc)">Pianifica tutto</button>' : ''}</div><div class="row" style="flex-wrap:wrap;gap:6px">${unplanned.map(x => `<button class="chip" data-a="plan" data-id="${x.id}">${esc(x.t)}</button>`).join('')}</div></div>` : ''}
   </div>
@@ -533,7 +538,7 @@ async function askClaude(prompt, out, search = false) {
 }
 
 /* spazi */
-const SPACES = [['gym', 'Palestra', 'scheda e progressi'], ['heart', 'Benessere', 'tracker, acqua, abitudini'], ['book', 'Diario', () => S.diary.length + ' righe di sera'], ['money', 'Finanze', 'movimenti e budget'], ['user', 'Contatti', 'persone'], ['folder', 'Progetti', 'vista in Attività'], ['log', 'Registro', 'tempo di lavoro'], ['check', 'Revisione', 'settimana e obiettivi'], ['box', 'Archivio', 'visti, letti, documenti'], ['rss', 'Novità', 'podcast, video, notizie'], ['gear', 'Impostazioni', 'dati di esempio']];
+const SPACES = [['focus', 'Focus', () => S.focus.run ? 'in corso' : 'timer Pomodoro'], ['gym', 'Palestra', 'scheda e progressi'], ['heart', 'Benessere', 'tracker, acqua, abitudini'], ['book', 'Diario', () => S.diary.length + ' righe di sera'], ['money', 'Finanze', 'movimenti e budget'], ['user', 'Contatti', 'persone'], ['folder', 'Progetti', 'vista in Attività'], ['log', 'Registro', 'tempo di lavoro'], ['check', 'Revisione', 'settimana e obiettivi'], ['box', 'Archivio', 'visti, letti, documenti'], ['rss', 'Novità', 'podcast, video, notizie'], ['gear', 'Impostazioni', 'dati di esempio']];
 function openSpazi() {
   openSheet(`${sheetHead('Spazi')}
   <div><div class="cap" style="margin-bottom:8px">Azioni rapide</div><div class="grid2">${[['gym', 'Allenati ora', 'qa-gym'], ['focus', 'Timer recupero', 'qa-rest'], ['money', 'Aggiungi spesa', 'qa-spesa'], ['check', 'Segna abitudine', 'qa-hab']].map(([i, l, a]) => `<button class="btn" style="justify-content:flex-start;font-weight:500" data-a="${a}">${svg(i, 18)}${l}</button>`).join('')}</div></div>
@@ -823,12 +828,13 @@ window.__jarvisFile = (text, name) => openImport(text, name);
 
 const CLASSIC = { 'Palestra': 'go=palestra|allena', 'Benessere': 'go=benessere|tracker', 'Finanze': 'go=finanze|movimenti', 'Contatti': 'go=giornata|persone', 'Registro': 'hub=registro' };
 /* ---------- render ---------- */
-const TABS = [['oggi', 'Oggi', 'oggi'], ['cal', 'Calendario', 'cal'], ['att', 'Attività', 'att'], ['note', 'Note', 'note'], ['focus', 'Focus', 'focus']];
+const TABS = [['oggi', 'Oggi', 'oggi'], ['cal', 'Calendario', 'cal'], ['claude', 'Claude', 'spark'], ['att', 'Attività', 'att'], ['note', 'Note', 'note']];
 function render() {
   const v = { oggi: vOggi, cal: vCal, att: vAtt, note: vNote, focus: vFocus }[S.tab] || vOggi;
   $('#view').innerHTML = v();
-  $('#tabs').innerHTML = TABS.map(([k, l, i]) => `<button data-a="tab" data-v="${k}" ${S.tab === k ? 'aria-current="page"' : ''}>${svg(i, 24)}${l}</button>`).join('');
+  $('#tabs').innerHTML = TABS.map(([k, l, i]) => k === 'claude' ? `<button data-a="claude" aria-label="Chiedi a Claude" style="justify-content:flex-start"><span style="width:52px;height:52px;margin-top:-18px;border-radius:999px;background:var(--inv);color:var(--invt);display:flex;align-items:center;justify-content:center;box-shadow:0 4px 14px rgba(0,0,0,.22);border:3px solid var(--bg)">${svg(i, 24)}</span>${l}</button>` : `<button data-a="tab" data-v="${k}" ${S.tab === k ? 'aria-current="page"' : ''}>${svg(i, 24)}${l}</button>`).join('');
   $('#fab').style.display = S.tab === 'focus' ? 'none' : 'flex';
+  $('#fab2').style.display = S.tab === 'focus' ? 'none' : 'flex';
   document.body.style.background = S.tab === 'focus' ? '#111113' : '';
   document.body.classList.toggle('fz', S.tab === 'focus');
   if (S.tab === 'focus' && S.focus.run) loop();
@@ -925,7 +931,8 @@ document.addEventListener('click', e => {
     case 'qa-rest': S.focus.len = 1.5; S.focus.brk = 1; S.focus.task = 'Recupero'; startFocus(true); closeSheet(); S.tab = 'focus'; render(); break;
     case 'qa-spesa': openVoce('Speso '); break;
     case 'qa-hab': if (NATIVE) { location.href = 'classic.html#go=benessere|abitudini'; break; } S.habits[today()] = Math.min(4, (S.habits[today()] || 0) + 1); save(); toast('Abitudine segnata: ' + S.habits[today()] + '/4'); openSpazi(); break;
-    case 'space': if (CLASSIC[v]) { saveNote(); location.href = 'classic.html#' + CLASSIC[v]; break; } ({ 'Revisione': () => { rvStep = 0; openReview(); }, 'Archivio': openArchivio, 'Novità': openNovita, Finanze: openFinanze, Diario: openDiario, Impostazioni: openImpost, Progetti: () => { closeSheet(); S.tab = 'att'; S.taskView = 'progetti'; render(); } }[v] || (() => toast(v + ': c\'è già nel Jarvis attuale, qui non è nella prova')))(); break;
+    case 'space': if (v === 'Focus') { closeSheet(); S.tab = 'focus'; save(); render(); window.scrollTo(0, 0); break; }
+      if (CLASSIC[v]) { saveNote(); location.href = 'classic.html#' + CLASSIC[v]; break; } ({ 'Revisione': () => { rvStep = 0; openReview(); }, 'Archivio': openArchivio, 'Novità': openNovita, Finanze: openFinanze, Diario: openDiario, Impostazioni: openImpost, Progetti: () => { closeSheet(); S.tab = 'att'; S.taskView = 'progetti'; render(); } }[v] || (() => toast(v + ': c\'è già nel Jarvis attuale, qui non è nella prova')))(); break;
     case 'clearsample': S = Object.assign(seed(), { tasks: [], events: [], notes: [], expenses: [], diary: [], habits: {}, sessions: [], news: [], media: [], docs: [], spaces: [] }); save(); closeSheet(); render(); toast('Dati di esempio tolti'); break;
     case 'bkup': { const all = { jarvis: 3, data: today(), nuovo: S, classico: (() => { try { return JSON.parse(localStorage.getItem('jarvis-v1') || 'null'); } catch (e) { return null; } })() }; S.lastBackup = today(); save(); if (NATIVE) post({ type: 'share', name: 'jarvis-backup-' + today() + '.json', text: JSON.stringify(all) }).catch(() => toast('Backup non riuscito')); else toast('Il backup si crea nell\'app'); break; }
     case 'pkpaste': { const t = $('#pktxt').value.trim(); if (t) openImport(t, 'Testo incollato'); break; }
