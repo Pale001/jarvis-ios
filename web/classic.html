@@ -2886,6 +2886,28 @@ document.addEventListener("submit",e=>{const f=e.target;e.preventDefault();const
 /* ---- arrivo dalla nuova interfaccia (Jarvis 3.0) ---- */
 (function(){const h=location.hash||"";const g=decodeURIComponent((h.match(/go=([^&]+)/)||[])[1]||""),hb=decodeURIComponent((h.match(/hub=([^&]+)/)||[])[1]||"");
   try{const q=JSON.parse(localStorage.getItem("jarvis-bridge-tx")||"[]");if(q.length){q.forEach(r=>S.fin.tx.push({id:uid(),date:r.date,time:r.time||"",amount:-Math.abs(+r.amount||0),merchant:r.merchant||"Spesa",catId:"",accId:"isy",note:"a voce",src:"voce",pending:true}));localStorage.removeItem("jarvis-bridge-tx");save()}}catch(e){}
+  try{const Q=JSON.parse(localStorage.getItem("jarvis-bridge-pack")||"[]");if(Q.length){const sl=x=>String(x==null?"":x).trim(),dd=x=>/^\d{4}-\d{2}-\d{2}$/.test(String(x||""))?String(x):"",nn=x=>{const v=parseFloat(String(x??"").replace(",","."));return isFinite(v)?v:null},low=x=>sl(x).toLowerCase();
+    let msg=[];
+    Q.forEach(c=>{
+      (c.spese||[]).forEach(r=>{const a=nn(r.importo);if(a==null)return;const date=dd(r.data)||T,merchant=sl(r.descrizione)||"Movimento";
+        if(S.fin.tx.some(t=>t.date===date&&Math.abs(t.amount-a)<.005&&low(t.merchant)===low(merchant)))return;
+        const cat=S.fin.cats.find(k=>low(k.id)===low(r.categoria)||low(k.name)===low(r.categoria));
+        let acc=S.fin.accounts.find(k=>low(k.id)===low(r.conto)||low(k.name)===low(r.conto));if(!acc&&sl(r.conto)){acc={id:uid(),name:sl(r.conto),type:/directa|invest/i.test(r.conto)?"investimenti":"conto",start:0};S.fin.accounts.push(acc)}
+        S.fin.tx.push({id:uid(),date,time:sl(r.ora),amount:a,merchant,catId:cat?cat.id:"",accId:acc?acc.id:"isy",note:sl(r.nota),src:"import",pending:!cat})});
+      (c.contatti||[]).forEach(r=>{const name=sl(r.nome);if(!name)return;const ex=S.contacts.find(k=>low(k.name)===low(name));const b=sl(r.compleanno);const d={role:sl(r.ruolo),notes:sl(r.note),birthday:b?b.slice(-5):"",gifts:sl(r.regali),tag:r.modalita==="l"?"lavoro":"personale"};
+        if(ex)Object.keys(d).forEach(k=>{if(d[k])ex[k]=d[k]});else S.contacts.push({id:uid(),name,last:T,every:+r.ogni||0,...d})});
+      (c.corpo||[]).forEach(r=>{const date=dd(r.data)||T,kg=nn(r.peso);const b=bodyLog();if(kg){const ex=b.find(x=>x.date===date);const extra={};["grasso","muscoli","acqua","viscerale","ossa","bmr","imc","eta_metabolica"].forEach(k=>{const v=nn(r[k]);if(v!=null)extra[k]=v});ex?Object.assign(ex,{kg},extra):b.push(Object.assign({date,kg},extra))}
+        const ms={};["vita","fianchi","petto","braccia","cosce"].forEach(k=>{const v=nn(r[k]);if(v!=null)ms[k]=v});if(Object.keys(ms).length){S.measures=S.measures||[];const em=S.measures.find(x=>x.date===date);em?Object.assign(em,ms):S.measures.push(Object.assign({date},ms))}});
+      if(c.palestra&&c.palestra.scheda){const sc=c.palestra.scheda,pn=sl(sc.nome)||"Scheda del coach";
+        const exId=e=>{const n=sl(e.nome);let x=S.exLib.find(k=>low(k.name)===low(n));if(!x){let id=low(n).normalize("NFD").replace(/[^a-z0-9]+/g,"").slice(0,18)||uid();while(S.exLib.some(k=>k.id===id))id+=uid().slice(0,3);
+          x={id,name:n,group:sl(e.gruppo),equip:sl(e.attrezzo),type:["normale","tempo","circuito","blocco"].includes(e.tipo)?e.tipo:"normale",notes:sl(e.note_esercizio),video:sl(e.video)};S.exLib.push(x)}
+          else{if(sl(e.video))x.video=sl(e.video);if(sl(e.gruppo)&&!x.group)x.group=sl(e.gruppo)}return x.id};
+        const num=v=>{const x=nn(v);return x==null?"":x};
+        const days=(sc.giorni||[]).map((g,i)=>({id:"g"+(i+1)+uid().slice(0,3),name:sl(g.nome)||("Giorno "+(i+1)),items:(g.esercizi||[]).filter(e=>sl(e.nome)).map(e=>Object.assign({exId:exId(e),sets:num(e.serie),reps:sl(e.ripetizioni),w:num(e.carico),rest:num(e.recupero),notes:sl(e.note)},e.secondi!=null?{secs:num(e.secondi)}:{},e.giri!=null?{rounds:num(e.giri)}:{},e.superserie?{ss:true}:{}))}));
+        let p=S.programs.find(k=>low(k.name)===low(pn));if(p)p.days=days;else{p={id:uid(),name:pn,active:false,archived:false,days};S.programs.push(p)}
+        if(sc.attiva!==false){S.programs.forEach(k=>k.active=false);p.active=true}msg.push("scheda «"+pn+"»")}
+    });
+    localStorage.removeItem("jarvis-bridge-pack");save();setTimeout(()=>toast("Importato"+(msg.length?": "+msg.join(", "):"")),400)}}catch(e){console.log(e)}
   if(g||hb){window.__fromNew=true;S.onboarded=true;
     if(hb){if(["attivita","progetti","registro"].includes(hb))S.mode="lavoro";else S.mode="personale";ui.hub=hb;const sc=SECS(hb);ui.sec=sc?sc[0][0]:null}
     else{const[h1,sc]=g.split("|");S.mode=["attivita","progetti","registro"].includes(h1)?"lavoro":"personale";ui.hub=h1;ui.sec=sc}

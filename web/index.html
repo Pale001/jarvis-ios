@@ -543,7 +543,7 @@ function openFinanze() {
   openSheet(`${sheetHead('Finanze')}<div class="card"><div class="cap">Spese registrate</div><div style="font-size:28px;font-weight:700">${tot.toFixed(2).replace('.', ',')} €</div></div><div>${S.expenses.map(e => `<div class="task"><span style="flex:1">${esc(e.t)}<br><span class="xs mut">${relDay(e.d)}</span></span><b style="font-weight:600">${e.a.toFixed(2).replace('.', ',')} €</b></div>`).join('')}</div><button class="btn acc" data-a="qa-spesa">Aggiungi spesa</button><p class="xs mut">Nel Jarvis attuale le spese arrivano già da Wallet in automatico.</p>`, 'fin');
 }
 function openDiario() { openSheet(`${sheetHead('Diario')}${S.diary.slice().reverse().map(d => `<div class="card"><div class="xs mut">${relDay(d.d)}</div>${esc(d.t)}</div>`).join('') || '<p class="mut">Ancora vuoto: si scrive dalla chiusura serale.</p>'}<button class="btn" data-a="serale">Scrivi la riga di oggi</button>`, 'diario'); }
-function openImpost() { openSheet(`${sheetHead('Impostazioni')}<div class="card" style="display:flex;flex-direction:column;gap:8px"><b style="font-weight:600">Backup completo</b><span class="sm mut">Un file con tutto: Jarvis nuovo, Palestra, Finanze e il resto. Mandalo al tuo gruppo WhatsApp una volta al mese.</span><button class="btn" data-a="bkup">Crea il backup</button><label class="btn ghost" style="position:relative;overflow:hidden">Ripristina da file<input id="bkin" type="file" accept=".json,application/json,text/plain" style="position:absolute;inset:0;opacity:0"></label><span class="xs mut">${S.lastBackup ? 'Ultimo backup: ' + relDay(S.lastBackup) : 'Nessun backup ancora.'}</span></div><div class="card sm"><b style="font-weight:600">Claude</b><br>Jarvis usa il comando rapido «${CLAUDE_SC}». Se manca, i tasti di Claude aprono Comandi rapidi con un errore: crealo una volta e poi funziona.</div><button class="btn ghost" data-a="classic">Apri il Jarvis completo di prima</button><button class="btn ghost" data-a="clearsample">Togli i dati di esempio</button><button class="btn ghost" data-a="resetall">Rimetti i dati di esempio</button><p class="xs mut">Questa è una prova: i dati stanno solo in questo browser e possono sparire. Nel Jarvis vero restano sul telefono con il backup.</p>`, 'imp'); }
+function openImpost() { openSheet(`${sheetHead('Impostazioni')}<div class="card" style="display:flex;flex-direction:column;gap:8px"><b style="font-weight:600">Backup completo</b><span class="sm mut">Un file con tutto: Jarvis nuovo, Palestra, Finanze e il resto. Mandalo al tuo gruppo WhatsApp una volta al mese.</span><button class="btn" data-a="bkup">Crea il backup</button><label class="btn ghost" style="position:relative;overflow:hidden">Ripristina da file<input id="bkin" type="file" accept=".json,application/json,text/plain" style="position:absolute;inset:0;opacity:0"></label><span class="xs mut">${S.lastBackup ? 'Ultimo backup: ' + relDay(S.lastBackup) : 'Nessun backup ancora.'}</span></div><div class="card" style="display:flex;flex-direction:column;gap:8px"><b style="font-weight:600">Importa un pacchetto</b><span class="sm mut">Il file .json che ti preparano gli agenti Jarvis nel progetto. Puoi anche aprirlo direttamente con Jarvis da File o dalla condivisione.</span><label class="btn" style="position:relative;overflow:hidden">Scegli il file<input id="pkin" type="file" accept=".json,application/json,text/plain" style="position:absolute;inset:0;opacity:0"></label><textarea id="pktxt" class="in" style="min-height:70px" placeholder="…oppure incolla qui il testo del pacchetto"></textarea><button class="btn ghost" data-a="pkpaste">Leggi il testo incollato</button></div><div class="card sm"><b style="font-weight:600">Claude</b><br>Jarvis usa il comando rapido «${CLAUDE_SC}». Se manca, i tasti di Claude aprono Comandi rapidi con un errore: crealo una volta e poi funziona.</div><button class="btn ghost" data-a="classic">Apri il Jarvis completo di prima</button><button class="btn ghost" data-a="clearsample">Togli i dati di esempio</button><button class="btn ghost" data-a="resetall">Rimetti i dati di esempio</button><p class="xs mut">Questa è una prova: i dati stanno solo in questo browser e possono sparire. Nel Jarvis vero restano sul telefono con il backup.</p>`, 'imp'); }
 
 /* novità */
 let newsKind = 'Tutto';
@@ -767,6 +767,59 @@ async function splitTask(k) {
   } catch (e) { toast('Non ci sono riuscito, riprova'); }
 }
 
+/* ---------- importazione pacchetti (formato jarvisPack 1) ---------- */
+let packPending = null;
+const pk = {
+  s: x => (x == null ? '' : String(x)).trim(),
+  d: x => /^\d{4}-\d{2}-\d{2}$/.test(String(x || '')) ? String(x) : '',
+  h: x => { const m = String(x || '').match(/^(\d{1,2})[:.](\d{2})/); return m ? pad(+m[1]) + ':' + m[2] : ''; },
+  n: x => { const v = parseFloat(String(x ?? '').replace(',', '.')); return isFinite(v) ? v : null; }
+};
+function readPack(text) {
+  let t = String(text || '').replace(/```(?:json)?/g, '').trim();
+  const a = t.indexOf('{'), b = t.lastIndexOf('}'); if (a >= 0 && b > a) t = t.slice(a, b + 1);
+  const o = JSON.parse(t);
+  if (o && o.nuovo && !o.jarvisPack) return { backup: o };
+  if (!o || !o.sezioni) throw new Error('Non è un pacchetto di Jarvis');
+  return o;
+}
+function planPack(p) {
+  const z = p.sezioni || {}, out = { add: {}, dup: {}, data: {} };
+  const T = (k, list, isDup, map) => { out.add[k] = 0; out.dup[k] = 0; out.data[k] = []; (Array.isArray(list) ? list : []).forEach(x => { const v = map(x); if (!v) return; if (isDup(v)) out.dup[k]++; else { out.add[k]++; out.data[k].push(v); } }); };
+  T('attivita', z.attivita, v => S.tasks.some(k => k.t.toLowerCase() === v.t.toLowerCase() && (k.d || '') === v.d), x => { const t = pk.s(x.titolo); return t && { id: uid(), t, d: pk.d(x.data), h: pk.h(x.ora), p: Math.min(4, Math.max(1, +x.priorita || 4)), prj: pk.s(x.progetto).replace(/^#/, '') || 'Inbox', m: x.modalita === 'l' || /lavor/i.test(x.modalita || '') ? 'l' : 'p', done: !!x.fatta, rec: pk.s(x.ripete) }; });
+  T('eventi', z.eventi, v => S.events.some(e => e.t.toLowerCase() === v.t.toLowerCase() && e.d === v.d && e.s === v.s), x => { const t = pk.s(x.titolo), d = pk.d(x.data), s = pk.h(x.inizio) || '09:00'; if (!t || !d) return null; let e = pk.h(x.fine); if (!e || e <= s) { const [a, b] = s.split(':').map(Number); e = pad(Math.min(23, a + 1)) + ':' + pad(b); } return { id: uid(), t, d, s, e, m: x.modalita === 'l' || /lavor/i.test(x.modalita || '') ? 'l' : 'p' }; });
+  T('note', z.note, v => S.notes.some(n => n.t.toLowerCase() === v.t.toLowerCase() && n.b === v.b), x => { const t = pk.s(x.titolo), b = pk.s(x.testo); return (t || b) && { id: uid(), t: t || b.split('\n')[0].slice(0, 60), b, tags: (Array.isArray(x.tag) ? x.tag : []).map(pk.s).filter(Boolean), m: x.modalita === 'l' ? 'l' : 'p', u: Date.now() }; });
+  out.add.media = 0; out.dup.media = 0; out.data.media = [];
+  (Array.isArray(z.media) ? z.media : []).forEach(x => { const t = pk.s(x.titolo); if (!t) return; const k = ['serie', 'film', 'libro'].includes(x.tipo) ? x.tipo : 'film'; const m = { k, t, st: ['corso', 'todo', 'fine'].includes(x.stato) ? x.stato : 'fine', s: +x.stagione || 1, e: +x.episodio || 0, eps: +x.episodi || 0, p: +x.pagina || 0, pages: +x.pagine || 0, r: Math.min(5, +x.voto || 0), fin: pk.d(x.finito), info: pk.s(x.info) }; if (m.st === 'fine' && !m.fin) m.fin = today(); const ex = S.media.find(o => o.k === k && o.t.toLowerCase() === t.toLowerCase()); if (ex) out.dup.media++; else out.add.media++; out.data.media.push(m); });
+  T('documenti', z.documenti, v => S.docs.some(d => d.t.toLowerCase() === v.t.toLowerCase()), x => { const t = pk.s(x.titolo); return t && { id: uid(), t, link: pk.s(x.collegato), exp: pk.d(x.scadenza), type: '', d: today() }; });
+  const cl = ['spese', 'contatti', 'corpo'];
+  cl.forEach(k => { const l = Array.isArray(z[k]) ? z[k] : []; out.add[k] = l.length; out.dup[k] = 0; });
+  const sc = z.palestra && z.palestra.scheda; out.add.palestra = sc && Array.isArray(sc.giorni) ? 1 : 0; out.dup.palestra = 0;
+  out.classic = { spese: z.spese || [], contatti: z.contatti || [], corpo: z.corpo || [], palestra: out.add.palestra ? z.palestra : null };
+  return out;
+}
+const PK_L = { attivita: 'attività', eventi: 'eventi', note: 'note', media: 'visti e letti', documenti: 'documenti', spese: 'spese', contatti: 'contatti', corpo: 'misure del corpo', palestra: 'scheda palestra' };
+function openImport(text, name) {
+  let p; try { p = readPack(text); } catch (e) { toast('Non riesco a leggere il file: è un pacchetto di Jarvis?'); return; }
+  if (p.backup) { packPending = { backup: p.backup }; openSheet(`${sheetHead('Ripristina backup')}<p class="sm">Questo file è un backup completo${p.backup.data ? ' del ' + esc(relDay(p.backup.data)) : ''}. Ripristinarlo <b>sostituisce</b> tutti i dati di adesso.</p><div class="grid2"><button class="btn ghost" data-a="close">Annulla</button><button class="btn" data-a="pkrestore">Ripristina</button></div>`, 'import'); return; }
+  const pl = planPack(p); packPending = { p, pl };
+  const rows = Object.keys(PK_L).filter(k => (pl.add[k] || 0) + (pl.dup[k] || 0) > 0);
+  openSheet(`${sheetHead('Importa')}<p class="sm mut" style="margin:0">${esc(name || 'Pacchetto')}${p.nota ? ' · ' + esc(String(p.nota).slice(0, 140)) : ''}</p>
+  <div>${rows.map(k => `<div class="task"><span style="flex:1">${PK_L[k]}</span><span class="sm"><b>${pl.add[k]}</b> ${k === 'media' ? 'nuovi' : 'da aggiungere'}${pl.dup[k] ? ` <span class="mut">· ${pl.dup[k]} ${k === 'media' ? 'aggiornati' : 'già presenti, saltati'}</span>` : ''}</span></div>`).join('') || '<p class="mut">Il pacchetto è vuoto.</p>'}</div>
+  ${pl.add.palestra ? `<p class="xs mut" style="margin:0">La scheda «${esc(pk.s(p.sezioni.palestra.scheda.nome) || 'Nuova scheda')}» ${p.sezioni.palestra.scheda.attiva === false ? 'verrà aggiunta' : 'diventerà quella attiva'}. Se ne esiste una con lo stesso nome viene sostituita.</p>` : ''}
+  ${pl.add.spese ? '<p class="xs mut" style="margin:0">Le spese arrivano in Finanze come «da confermare», tranne quelle con categoria riconosciuta.</p>' : ''}
+  ${rows.length ? '<div class="grid2"><button class="btn ghost" data-a="close">Annulla</button><button class="btn acc" data-a="pkgo">Importa</button></div>' : ''}`, 'import');
+}
+function applyPack() {
+  const { pl } = packPending || {}; if (!pl) return;
+  S.tasks.push(...pl.data.attivita); S.events.push(...pl.data.eventi); S.notes.unshift(...pl.data.note); S.docs.push(...pl.data.documenti);
+  pl.data.media.forEach(m => { const ex = S.media.find(o => o.k === m.k && o.t.toLowerCase() === m.t.toLowerCase()); if (ex) { Object.keys(m).forEach(k => { if (m[k] !== '' && m[k] !== 0 && m[k] != null) ex[k] = m[k]; }); } else S.media.unshift(Object.assign({ id: uid() }, m)); });
+  const c = pl.classic; if (c.spese.length || c.contatti.length || c.corpo.length || c.palestra) { try { const q = JSON.parse(localStorage.getItem('jarvis-bridge-pack') || '[]'); q.push(c); localStorage.setItem('jarvis-bridge-pack', JSON.stringify(q)); } catch (e) {} }
+  save(); packPending = null; closeSheet(); render();
+  toast('Importato' + (c.spese.length || c.contatti.length || c.corpo.length || c.palestra ? '. Palestra, Finanze e Contatti si aggiornano quando li apri.' : ''));
+}
+window.__jarvisFile = (text, name) => openImport(text, name);
+
 const CLASSIC = { 'Palestra': 'go=palestra|allena', 'Benessere': 'go=benessere|tracker', 'Finanze': 'go=finanze|movimenti', 'Contatti': 'go=giornata|persone', 'Registro': 'hub=registro' };
 /* ---------- render ---------- */
 const TABS = [['oggi', 'Oggi', 'oggi'], ['cal', 'Calendario', 'cal'], ['att', 'Attività', 'att'], ['note', 'Note', 'note'], ['focus', 'Focus', 'focus']];
@@ -873,6 +926,9 @@ document.addEventListener('click', e => {
     case 'space': if (CLASSIC[v]) { saveNote(); location.href = 'classic.html#' + CLASSIC[v]; break; } ({ 'Revisione': () => { rvStep = 0; openReview(); }, 'Archivio': openArchivio, 'Novità': openNovita, Finanze: openFinanze, Diario: openDiario, Impostazioni: openImpost, Progetti: () => { closeSheet(); S.tab = 'att'; S.taskView = 'progetti'; render(); } }[v] || (() => toast(v + ': c\'è già nel Jarvis attuale, qui non è nella prova')))(); break;
     case 'clearsample': S = Object.assign(seed(), { tasks: [], events: [], notes: [], expenses: [], diary: [], habits: {}, sessions: [], news: [], media: [], docs: [], spaces: [] }); save(); closeSheet(); render(); toast('Dati di esempio tolti'); break;
     case 'bkup': { const all = { jarvis: 3, data: today(), nuovo: S, classico: (() => { try { return JSON.parse(localStorage.getItem('jarvis-v1') || 'null'); } catch (e) { return null; } })() }; S.lastBackup = today(); save(); if (NATIVE) post({ type: 'share', name: 'jarvis-backup-' + today() + '.json', text: JSON.stringify(all) }).catch(() => toast('Backup non riuscito')); else toast('Il backup si crea nell\'app'); break; }
+    case 'pkpaste': { const t = $('#pktxt').value.trim(); if (t) openImport(t, 'Testo incollato'); break; }
+    case 'pkgo': applyPack(); break;
+    case 'pkrestore': { const b = packPending && packPending.backup; if (b) { if (b.nuovo) S = b.nuovo; if (b.classico) localStorage.setItem('jarvis-v1', JSON.stringify(b.classico)); save(); packPending = null; closeSheet(); render(); toast('Backup ripristinato'); } break; }
     case 'classic': location.href = 'classic.html#hub=rapido'; break;
     case 'resetall': S = seed(); save(); closeSheet(); render(); toast('Dati di esempio rimessi'); break;
     case 'newnote': { const n = { id: uid(), t: '', tags: [], m: S.mode, u: Date.now(), b: '' }; S.notes.unshift(n); save(); openNoteEd(n.id); break; }
@@ -920,7 +976,8 @@ document.addEventListener('input', e => {
   else if (['nt', 'ntag', 'nb'].includes(id)) saveNote();
   else if (id === 'sp-t') { const x = curSpace(); if (x) { x.t = e.target.value.trim() || 'Spazio'; save(); } }
 });
-document.addEventListener('change', e => { if (e.target.id === 'bkin') { const f = e.target.files[0]; if (!f) return; f.text().then(t => { const b = JSON.parse(t); if (b.nuovo) { S = b.nuovo; save(); } if (b.classico) localStorage.setItem('jarvis-v1', JSON.stringify(b.classico)); if (!b.nuovo && !b.classico && b.tasks) localStorage.setItem('jarvis-v1', t); closeSheet(); render(); toast('Dati ripristinati'); }).catch(() => toast('File di backup non valido')); return; }
+document.addEventListener('change', e => { if (e.target.id === 'pkin') { const f = e.target.files[0]; if (f) f.text().then(t => openImport(t, f.name)); return; }
+  if (e.target.id === 'bkin') { const f = e.target.files[0]; if (!f) return; f.text().then(t => { const b = JSON.parse(t); if (b.nuovo) { S = b.nuovo; save(); } if (b.classico) localStorage.setItem('jarvis-v1', JSON.stringify(b.classico)); if (!b.nuovo && !b.classico && b.tasks) localStorage.setItem('jarvis-v1', t); closeSheet(); render(); toast('Dati ripristinati'); }).catch(() => toast('File di backup non valido')); return; }
   if (e.target.id === 'docfile') { const f = e.target.files[0]; if (f) { $('#docfn').textContent = f.name; const t = $('#doct'); if (!t.value) t.value = f.name.replace(/\.[^.]+$/, ''); } } });
 $('#scrim').addEventListener('click', () => { saveNote(); closeSheet(); render(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && sheetKind) { saveNote(); closeSheet(); render(); } });

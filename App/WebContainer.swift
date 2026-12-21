@@ -51,6 +51,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDeleg
 
     /// Link jarvis://… (per esempio la risposta di Claude dal comando rapido): li passa alla pagina.
     func deliver(_ url: URL) {
+        if url.isFileURL { deliverFile(url); return }
         guard loaded, let webView else { pendingURLs.append(url); return }
         guard let data = try? JSONSerialization.data(withJSONObject: [url.absoluteString]),
               let json = String(data: data, encoding: .utf8) else { return }
@@ -61,6 +62,35 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDeleg
         loaded = true
         let urls = pendingURLs; pendingURLs = []
         urls.forEach(deliver)
+        if let f = pendingFile, webView.url?.lastPathComponent == "index.html" {
+            pendingFile = nil
+            sendFile(text: f.0, name: f.1)
+        }
+    }
+
+    private var pendingFile: (String, String)?
+
+    /// Un file (pacchetto o backup) aperto con Jarvis da File o dalla condivisione.
+    private func deliverFile(_ url: URL) {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return }
+        let name = url.lastPathComponent
+        if loaded, let webView, webView.url?.lastPathComponent == "index.html" {
+            sendFile(text: text, name: name)
+        } else {
+            pendingFile = (text, name)
+            if loaded, let webView,
+               let index = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "web") {
+                webView.loadFileURL(index, allowingReadAccessTo: index.deletingLastPathComponent())
+            }
+        }
+    }
+
+    private func sendFile(text: String, name: String) {
+        guard let data = try? JSONSerialization.data(withJSONObject: [text, name]),
+              let json = String(data: data, encoding: .utf8) else { return }
+        webView?.evaluateJavaScript("(function(a){ window.__jarvisFile && window.__jarvisFile(a[0], a[1]) })(\(json))")
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
