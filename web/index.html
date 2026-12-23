@@ -200,6 +200,7 @@ const CLAUDE_SC = 'Jarvis Claude';
 let claudeWait = null, dictCb = {};
 window.__jarvisURL = u => {
   let url; try { url = new URL(u); } catch (e) { return; }
+  if (url.host === 'segna') { const t = (url.searchParams.get('testo') || '').slice(0, 300); setTimeout(() => openVoce(t), 0); return; }
   const w = claudeWait; claudeWait = null; if (!w) return;
   if (url.host === 'claude-ok') w.ok(url.searchParams.get('result') || '');
   else w.ko({ code: 'shortcut', message: url.searchParams.get('errorMessage') || '' });
@@ -234,8 +235,24 @@ const stopSpeak = () => { try { TTS && TTS.stop(); } catch (e) {} try { speechSy
 /* ---------- Italian parser ---------- */
 const NUM = { una: 1, uno: 1, due: 2, tre: 3, quattro: 4, cinque: 5, sei: 6, sette: 7, otto: 8, nove: 9, dieci: 10, undici: 11, dodici: 12, tredici: 13, quattordici: 14, quindici: 15, sedici: 16, diciassette: 17, diciotto: 18, diciannove: 19, venti: 20, ventuno: 21, ventidue: 22, ventitre: 23, mezzogiorno: 12, mezzanotte: 0 };
 const WD = { domenica: 0, lunedi: 1, 'lunedì': 1, martedi: 2, 'martedì': 2, mercoledi: 3, 'mercoledì': 3, giovedi: 4, 'giovedì': 4, venerdi: 5, 'venerdì': 5, sabato: 6 };
+const LOGK = [[/^(?:il\s+)?film\s+/i, 'film'], [/^(?:la\s+)?serie(?:\s+tv)?\s+/i, 'serie'], [/^(?:l['’]\s*)?anime\s+/i, 'anime'], [/^(?:il\s+)?(?:documentario|podcast)\s+/i, 'contenuto'], [/^(?:il\s+)?libro\s+/i, 'libro'], [/^(?:il\s+)?(?:video)?gioco\s+/i, 'videogioco'], [/^(?:(?:al)?la\s+)?mostra\s+(?:di\s+|su\s+)?/i, 'mostra']];
+/* frasi come «ho letto Dune ieri, voto 4» o «ho iniziato a giocare a Elden Ring» */
+function parseLog(R) {
+  let x = R.replace(/[.!]+$/, ''), mm, act = 'finish', k = '', vote = 0, fin = '';
+  if ((mm = x.match(/[\s,]+(?:e\s+)?(?:(?:gli|le)\s+do\s+|voto\s+)?([1-5])\s*(?:stelle?|su\s*5|\/\s*5)$/i) || x.match(/[\s,]+(?:e\s+)?(?:(?:gli|le)\s+do|voto)\s+([1-5])$/i))) { vote = +mm[1]; x = x.slice(0, mm.index); }
+  if ((mm = x.match(/[\s,]+(ieri|oggi|stasera|ieri sera|l['’]altro ieri)$/i))) { const w = mm[1].toLowerCase(); fin = addDays(today(), /altro/.test(w) ? -2 : /ieri/.test(w) ? -1 : 0); x = x.slice(0, mm.index).replace(/\s+(?:l['’]altro)$/i, ''); }
+  x = x.replace(/^(?:ieri|oggi|stasera|ieri sera)\s+/i, w => { if (!fin) fin = addDays(today(), /ieri/i.test(w) ? -1 : 0); return ''; });
+  const V = [[/^(?:ho\s+)?(?:finito|completato)\s+di\s+giocare\s+(?:a|ad)\s+/i, 'videogioco'], [/^(?:ho\s+)?finito\s+di\s+leggere\s+/i, 'libro'], [/^(?:ho\s+)?letto\s+(?!\d+\s+pagin)/i, 'libro'],
+    [/^(?:ho\s+)?giocato\s+(?:a|ad)\s+(?!(?:tennis|calcio|calcetto|padel|carte|basket|pallavolo|golf|scacchi|biliardo|bowling)\b)/i, 'videogioco'], [/^(?:ho\s+)?visitato\s+/i, 'posto'], [/^sono\s+stat[oa]\s+(?:a|ad|in|al|alla|all['’])\s+(?=mostra\s)/i, 'mostra'], [/^sono\s+stat[oa]\s+(?:a|ad|in)\s+(?!(?:cena|pranzo|casa|lavoro|letto|ufficio|palestra)\b)/i, 'posto'],
+    [/^(?:ho\s+)?(?:iniziato|cominciato)\s+a\s+leggere\s+|^sto\s+leggendo\s+/i, 'libro', 'start'], [/^(?:ho\s+)?(?:iniziato|cominciato)\s+a\s+giocare\s+(?:a|ad)\s+|^sto\s+giocando\s+(?:a|ad)\s+/i, 'videogioco', 'start'], [/^(?:ho\s+)?(?:iniziato|cominciato)\s+a\s+(?:vedere|guardare)\s+|^sto\s+(?:guardando|vedendo)\s+/i, '', 'start'], [/^(?:ho\s+)?(?:visto|guardato)\s+(?!.*(?:\bepisodio\s*\d|\bstagione\s*\d|\bs\d+\s*e\d))/i, '']];
+  const h = V.find(([re]) => re.test(x)); if (!h) return null;
+  k = h[1]; if (h[2]) act = h[2]; x = x.replace(h[0], '').trim();
+  if (k !== 'videogioco' || /^(?:il\s+)?(?:video)?gioco\s/i.test(x)) { const t = LOGK.find(([re]) => re.test(x)); if (t) { k = t[1]; x = x.replace(t[0], ''); } }
+  x = x.trim(); return x ? { type: 'media', act, log: true, k, title: cap(x), vote, fin } : null;
+}
 function parse(raw) {
   const R = raw.trim().replace(/[“”"]/g, ''); let mm;
+  const lg = parseLog(R); if (lg) return lg;
   if ((mm = R.match(/^(.*?)\b(?:guardo|vedo|leggo|guarderò|leggerò|guardiamo|vediamo)\s+(.*)$/i))) {
     const sub = parse((mm[1] + ' ' + mm[2]).trim());
     return { type: 'media', act: 'plan', title: sub.title, d: sub.d || today(), h: sub.h || '21:00', k: /legg/i.test(R) ? 'libro' : '' };
@@ -299,6 +316,7 @@ function applyParsed(r) {
   else if (r.type === 'note') { const n = { id: uid(), t: r.title, tags: r.prj ? [r.prj] : [], m: S.mode, u: Date.now(), b: '' }; S.notes.unshift(n); }
   else if (r.type === 'spesa') { S.expenses.unshift({ id: uid(), a: r.amount, t: r.title, d: r.d || today() }); try { const q = JSON.parse(localStorage.getItem('jarvis-bridge-tx') || '[]'); const n = new Date(); q.push({ date: r.d || today(), time: pad(n.getHours()) + ':' + pad(n.getMinutes()), amount: r.amount, merchant: r.title }); localStorage.setItem('jarvis-bridge-tx', JSON.stringify(q)); } catch (e) {} toast('Spesa in Finanze, da confermare'); }
   else if (r.type === 'focus') { S.focus.len = r.min || 25; S.focus.task = r.title || S.focus.task; startFocus(true); S.tab = 'focus'; }
+  else if (r.type === 'media' && r.log) toast(logMedia(r).msg);
   else if (r.type === 'media') {
     const m = findMedia(r.title, mediaScope(r));
     if (r.act === 'watch') { if (m && m.st === 'fine' && !r.ep && !r.se) { toast('Era già in archivio: ' + m.t); return false; } if (m) { if (r.se) m.s = r.se; if (r.ep) m.e = r.ep; else if (isSer(m)) m.e = (m.e || 0) + 1; else mediaFinish(m); if (m.st === 'todo') m.st = 'corso'; if (isSer(m) && m.eps && m.e >= m.eps) toast('Stagione finita!'); } else S.media.unshift(r.ep || r.se ? { id: uid(), k: 'serie', t: r.title, st: 'corso', s: r.se || 1, e: r.ep || 1, eps: 0, r: 0 } : { id: uid(), k: 'film', t: r.title, st: 'fine', fin: today(), r: 0 }); }
@@ -307,7 +325,7 @@ function applyParsed(r) {
     else if (r.act === 'todo') { const d = findDups(r.title, r.k).find(x => x.kind === 'same'); if (d) { toast('C\'è già: ' + d.m.t + ' · ' + stLabel(d.m)); return false; } S.media.unshift({ id: uid(), k: r.k, t: r.title, st: 'todo', s: 1, e: 0, eps: 0, p: 0, pages: 0, r: 0, up: Date.now() }); }
     else if (r.act === 'plan') { let x = m; if (!x) { x = { id: uid(), k: r.k || 'film', t: r.title, st: 'todo', s: 1, e: 0, eps: 0, p: 0, pages: 0, r: 0 }; S.media.unshift(x); } planMedia(x, r.d, r.h); toast('In calendario: ' + x.t + ', ' + relDay(r.d) + ' ' + r.h); }
   }
-  else if (r.type === 'done') { const q = r.title.toLowerCase(); const x = S.tasks.find(k => !k.done && k.t.toLowerCase().includes(q)) || S.tasks.find(k => !k.done && q.split(' ').some(w => w.length > 3 && k.t.toLowerCase().includes(w))); if (!x) { toast('Non trovo un\'attività simile'); return false; } completeTask(x); if (!x.rec) toast('Fatto: ' + x.t); }
+  else if (r.type === 'done') { const q = r.title.toLowerCase(); const x = S.tasks.find(k => !k.done && k.t.toLowerCase().includes(q)) || S.tasks.find(k => !k.done && q.split(' ').some(w => w.length > 3 && k.t.toLowerCase().includes(w))); if (!x) { const y = S.media.find(m => m.st !== 'fine' && norm(m.t) === norm(r.title)); if (y) { mediaFinish(y); save(); toast('Segnato: ' + y.t + ' · ' + stLabel(y).toLowerCase()); return true; } toast('Non trovo un\'attività simile'); return false; } completeTask(x); if (!x.rec) toast('Fatto: ' + x.t); }
   save(); return true;
 }
 const describe = r => {
@@ -318,7 +336,8 @@ const describe = r => {
   if (r.rec) bits.push(['', r.rec]);
   if (r.type === 'spesa') bits.push(['b', r.amount.toFixed(2).replace('.', ',') + ' €']);
   if (r.type === 'focus') bits.push(['b', r.min + ' minuti']);
-  if (r.type === 'media') { const m = findMedia(r.title, mediaScope(r)); bits.push(['b', { watch: r.ep ? 'episodio ' + r.ep + (r.se ? ' · stagione ' + r.se : '') : m && isSer(m) ? '+1 episodio' : 'visto', pages: '+' + r.n + ' pagine', finish: 'finito', plan: 'in calendario ' + relDay(r.d || today()) + ' ' + (r.h || ''), todo: (CAT[r.k] || CAT.film).st[0].toLowerCase() }[r.act]]); bits.push(['', m ? 'già in archivio' : 'nuovo']); }
+  if (r.type === 'media' && r.log) { const m = logFind(r), k = m ? m.k : CAT[r.k] ? r.k : 'film'; bits.push(['b', CAT[k].st[r.act === 'start' ? 1 : 2]]); bits.push(['', CAT[k].l]); if (r.vote) bits.push(['o', '★'.repeat(r.vote)]); if (r.fin && r.act !== 'start') bits.push(['', relDay(r.fin)]); bits.push(['', m ? 'già in archivio: ' + m.t : 'nuovo in archivio']); }
+  else if (r.type === 'media') { const m = findMedia(r.title, mediaScope(r)); bits.push(['b', { watch: r.ep ? 'episodio ' + r.ep + (r.se ? ' · stagione ' + r.se : '') : m && isSer(m) ? '+1 episodio' : 'visto', pages: '+' + r.n + ' pagine', finish: 'finito', plan: 'in calendario ' + relDay(r.d || today()) + ' ' + (r.h || ''), todo: (CAT[r.k] || CAT.film).st[0].toLowerCase() }[r.act]]); bits.push(['', m ? 'già in archivio' : 'nuovo']); }
   return `<span class="tag">${KIND[r.type]}</span>` + bits.map(([c, x]) => `<span class="tag ${c}">${esc(x)}</span>`).join('');
 };
 
@@ -474,7 +493,7 @@ const sheetHead = t => `<div class="row sp"><h1 style="font-size:24px">${t}</h1>
 /* voice */
 let dictOn = false;
 function openVoce(prefill = '', listen = false) {
-  const ex = [['Ricordami domani alle 9 di pagare le bollette', 'attività'], ['Venerdì alle 18 palestra', 'evento'], ['Focus 25 minuti sulla presentazione', 'timer'], ['Speso 12 euro al bar', 'spesa'], ['Nota: idee per il regalo di Pepper', 'nota'], ['Fatto la presentazione', 'spunta'], ['Visto episodio 6 di Daredevil', 'visti'], ['Letto 30 pagine di Dune', 'letti'], ['Stasera alle 21 guardo Daredevil', 'pianifica']];
+  const ex = [['Ho visto Oppenheimer, voto 5', 'archivio'], ['Ho letto Dune', 'archivio'], ['Ho giocato a Elden Ring', 'archivio'], ['Ricordami domani alle 9 di pagare le bollette', 'attività'], ['Venerdì alle 18 palestra', 'evento'], ['Focus 25 minuti sulla presentazione', 'timer'], ['Speso 12 euro al bar', 'spesa'], ['Nota: idee per il regalo di Pepper', 'nota'], ['Fatto la presentazione', 'spunta'], ['Visto episodio 6 di Daredevil', 'visti'], ['Letto 30 pagine di Dune', 'letti'], ['Stasera alle 21 guardo Daredevil', 'pianifica']];
   openSheet(`${sheetHead(DICT ? 'Parla o scrivi' : 'Scrivi come parli')}
   <form id="vf" style="display:flex;flex-direction:column;gap:12px">
     <div class="row">${DICT ? `<button type="button" class="ib" id="vmic" data-a="dict" aria-label="Detta" style="width:52px;height:52px;background:var(--acc);color:#fff">${svg('mic', 24)}</button>` : ''}<input id="vin" class="in" autocomplete="off" placeholder="Es. ricordami domani alle 9…" value="${esc(prefill)}" ${listen ? '' : 'autofocus'} aria-label="Comando"></div>
@@ -516,13 +535,33 @@ function openClaude(q = '') {
   openSheet(`${sheetHead('Chiedi a Claude')}
   <div><div class="cap" style="margin-bottom:8px">Contesto da inviare</div><div class="row" style="gap:6px;flex-wrap:wrap">${[['giornata', 'Giornata di oggi'], ['attivita', 'Attività aperte'], ['note', 'Note recenti']].map(([k, l]) => `<button class="chip" data-a="ctx" data-v="${k}" aria-pressed="${CTX[k]}">${l}</button>`).join('')}</div></div>
   <div><div class="cap" style="margin-bottom:2px">Richieste pronte</div>${PROMPTS.map(([l], i) => `<button class="row sp" data-a="prompt" data-v="${i}" style="width:100%;min-height:48px;border-bottom:1px solid var(--line);text-align:left"><span>${l}</span>${svg('back', 16, 2).replace('<svg', '<svg style="transform:scaleX(-1);color:var(--mut)"')}</button>`).join('')}</div>
-  <form id="cf" style="display:flex;flex-direction:column;gap:8px"><label class="cap" for="cin">Oppure scrivi</label><textarea id="cin" class="in" style="min-height:80px" placeholder="Cosa devo chiedere?">${esc(q)}</textarea>
+  <form id="cf" style="display:flex;flex-direction:column;gap:8px"><label class="cap" for="cin">Oppure scrivi</label><textarea id="cin" class="in" style="min-height:80px" placeholder="Chiedi qualcosa, o racconta: ho visto Dune e ho finito 1984">${esc(q)}</textarea>
   <div class="grid2"><button class="btn">${SAMPLE ? 'Chiedi qui' : 'Prepara'}</button><a id="clink" class="btn ghost" href="#" rel="noopener">Apri in Claude ${svg('ext', 14, 2)}</a></div></form>
   <div id="cans"></div>`, 'claude');
   updLink();
 }
 const fullPrompt = () => { const q = ($('#cin')?.value || '').trim(); const c = ctxText(); return (q || 'Aiutami con la mia giornata.') + (c ? '\n\n' + c : ''); };
 const updLink = () => { const a = $('#clink'); if (a) a.href = 'https://claude.ai/new?q=' + encodeURIComponent(fullPrompt()); };
+/* «ho visto Dune e Oppenheimer, poi ho iniziato 1984»: Claude ricava le voci, Jarvis le segna */
+const LOGV = /^(?:(?:ieri|oggi|stasera|segna|aggiungi)\b.*)?\b(?:ho\s+(?:visto|guardato|letto|giocato|finito|visitato|iniziato|cominciato)|sono\s+stat[oa]|sto\s+(?:leggendo|guardando|giocando)|(?:in|nell['’]\s*)\s*(?:archivio|inventario))\b/i;
+let logUndo = [];
+async function logClaude(q) {
+  const box = $('#cans'); if (!box) return; let list = null;
+  if (SAMPLE) {
+    box.innerHTML = '<div class="card sm mut">Claude sta capendo cosa segnare…</div>';
+    try {
+      const r = await SAMPLE.json(`Oggi è ${today()}. L'utente racconta cosa ha visto, letto, giocato o visitato, per il suo archivio personale: «${q}». Ricava una voce per ogni opera o posto. Rispondi SOLO con un array JSON di oggetti {"titolo":"titolo italiano completo e corretto","tipo":"film|serie|anime|libro|videogioco|contenuto|mostra|posto","stato":"fine|corso|todo","autore":"autore o regista, solo se sei sicuro","voto":numero da 1 a 5 o 0,"data":"AAAA-MM-GG o vuoto"}. Se nel testo non c'è niente da segnare rispondi [].`);
+      list = (Array.isArray(r) ? r : []).filter(x => x && pk.s(x.titolo)).slice(0, 30).map(x => ({ type: 'media', log: true, k: CAT[x.tipo] ? x.tipo : 'film', title: cap(pk.s(x.titolo)), au: pk.s(x.autore), act: { corso: 'start', todo: 'todo' }[x.stato] || 'finish', vote: Math.min(5, Math.max(0, Math.round(+x.voto || 0))), fin: pk.d(x.data) }));
+    } catch (e) { list = null; }
+  }
+  if (!list) { const r = parse(q); if (r.log) list = [r]; }
+  if (!$('#cans')) return;
+  if (!list) { $('#cans').innerHTML = '<div class="card sm">Non sono riuscito a leggerlo. Prova una frase alla volta, per esempio «ho visto Oppenheimer».</div>'; return; }
+  if (!list.length) { askClaude(fullPrompt(), '#cans'); return; }
+  const done = list.map(logMedia); logUndo = done.map(d => d.undo).reverse(); render();
+  $('#cin').value = ''; updLink();
+  $('#cans').innerHTML = `<div class="card" style="display:flex;flex-direction:column;gap:8px"><b style="font-weight:600">In archivio</b>${done.map(d => `<span class="sm">${esc(d.msg)}</span>`).join('')}<button type="button" class="btn ghost" data-a="logundo">Annulla</button></div>`;
+}
 async function askClaude(prompt, out, search = false) {
   const box = typeof out === 'string' ? $(out) : out; if (!box) return;
   if (!SAMPLE) { box.innerHTML = `<div class="card sm">In questa vista Claude non risponde dentro la pagina. Usa «Apri in Claude»: il testo è già pronto.</div>`; return; }
@@ -622,7 +661,7 @@ function findDups(t, k, au = '', exId = '') {
   }
   const o = { same: 0, similar: 1, other: 2 }; return out.sort((a, b) => o[a.kind] - o[b.kind]).slice(0, 4);
 }
-const mediaScope = r => r.k ? [r.k] : r.act === 'pages' ? ['libro'] : r.ep || r.se ? ['serie', 'anime'] : r.act === 'watch' || r.act === 'plan' ? ['film', 'serie', 'anime', 'contenuto', 'mostra', 'posto'] : null;
+const mediaScope = r => r.k ? [r.k] : r.log ? ['film', 'serie', 'anime', 'contenuto', 'mostra'] : r.act === 'pages' ? ['libro'] : r.ep || r.se ? ['serie', 'anime'] : r.act === 'watch' || r.act === 'plan' ? ['film', 'serie', 'anime', 'contenuto', 'mostra', 'posto'] : null;
 function findMedia(q, kinds) {
   const n = norm(q); if (!n) return null;
   const rank = m => ({ corso: 0, todo: 1 }[m.st] ?? 2);
@@ -713,6 +752,18 @@ function fillMedia(a, b) {
   if (MST.indexOf(b.st) > MST.indexOf(a.st)) a.st = b.st;
 }
 function mergeMedia(a, b) { fillMedia(a, b); S.events.forEach(e => { if (e.media === b.id) e.media = a.id; }); S.media = S.media.filter(m => m !== b); a.up = Date.now(); }
+
+/* segna una voce come fatta o iniziata; se non c'è la crea. undo riporta tutto com'era */
+const logFind = r => { const n = norm(r.title), sc = mediaScope(r); const l = S.media.filter(m => sc.includes(m.k) && norm(m.t) === n && sameAuthor(r.au, m.au)).sort((a, b) => ({ corso: 0, todo: 1, fine: 2 }[a.st] - { corso: 0, todo: 1, fine: 2 }[b.st])); if (l[0]) return l[0]; const f = findMedia(r.title, sc); return f && (norm(f.t) === n ? null : f.st !== 'fine' && nums(norm(f.t)) === nums(n) && norm(f.t).includes(n) ? f : null); };
+function logMedia(r) {
+  let m = logFind(r); const isNew = !m, was = m && JSON.parse(JSON.stringify(m));
+  if (!m) { m = { id: uid(), k: CAT[r.k] ? r.k : 'film', t: r.title, st: 'todo', s: 1, e: 0, eps: 0, p: 0, pages: 0, r: 0 }; if (r.au) m.au = r.au; S.media.unshift(m); }
+  const old = was && was.st === 'fine';
+  if (r.act === 'todo') { m.up = Date.now(); } else if (r.act === 'start') { if (!old) { m.st = 'corso'; m.up = Date.now(); } } else { mediaFinish(m); if (r.fin && !old) m.fin = r.fin; }
+  if (r.vote) m.r = r.vote;
+  save();
+  return { m, msg: (old ? 'Era già in archivio: ' : isNew ? 'Aggiunto: ' : 'Segnato: ') + m.t + ' · ' + stLabel(m).toLowerCase(), undo: () => { if (isNew) S.media = S.media.filter(x => x.id !== m.id); else { const i = S.media.findIndex(x => x.id === m.id); if (i >= 0) S.media[i] = was; } save(); } };
+}
 
 /* scheda di una voce */
 let mLink = '', mForce = false;
@@ -1036,6 +1087,7 @@ document.addEventListener('click', e => {
     case 'muni': mUni = v; mView = 'voci'; mKind = ''; mQ = ''; mMax = 60; if (v && !S.media.some(m => m.u === v && m.st === mSt)) mSt = S.media.some(m => m.u === v && m.st === 'todo') ? 'todo' : 'fine'; openArchivio(); break;
     case 'mstar': mStar = !mStar; mMax = 60; drawMedia(); break;
     case 'mmore': mMax += 60; drawMedia(); break;
+    case 'logundo': logUndo.forEach(f => f()); logUndo = []; $('#cans').innerHTML = '<div class="card sm mut">Annullato.</div>'; render(); break;
     case 'mnew': openMedia(''); break;
     case 'medit': openMedia(id); break;
     case 'mback': backArchivio(); break;
@@ -1128,8 +1180,8 @@ document.addEventListener('submit', e => {
   e.preventDefault();
   const f = e.target;
   if (f.id === 'qa') { const i = $('#qai'); if (!i.value.trim()) return; const r = parse(i.value); if (r.type === 'evento') r.type = 'task'; if (applyParsed(r)) { toast('Aggiunta'); render(); } }
-  else if (f.id === 'vf') { const i = $('#vin'); if (!i.value.trim()) return; stopDict(); if (applyParsed(parse(i.value))) { closeSheet(); render(); toast('Salvato'); } }
-  else if (f.id === 'cf') askClaude(fullPrompt(), '#cans');
+  else if (f.id === 'vf') { const i = $('#vin'); if (!i.value.trim()) return; stopDict(); const r = parse(i.value); if (applyParsed(r)) { closeSheet(); render(); if (!r.log && r.type !== 'done') toast('Salvato'); } }
+  else if (f.id === 'cf') { const q = $('#cin').value.trim(); if (LOGV.test(q)) logClaude(q); else askClaude(fullPrompt(), '#cans'); }
   else if (f.id === 'tf') { const i = $('#tin'); const v = i.value.trim(); if (v) { S.topics.push(v); save(); openNovita(); } }
   else if (f.id === 'df') { /* enter in diario */ }
   else if (f.id === 'tef') { const k = S.tasks.find(x => x.id === f.dataset.id); if (!k) return; k.t = $('#te-t').value.trim() || k.t; moveTask(k, $('#te-d').value); k.h = $('#te-h').value; k.prj = $('#te-p').value.trim().replace(/^#/, '') || 'Inbox'; k.p = +$('#te-pr').value; k.rec = $('#te-r').value.trim(); const mp = f.querySelector('[data-a=temode][aria-pressed=true]'); if (mp) k.m = mp.dataset.v; save(); closeSheet(); render(); toast('Salvata'); }
