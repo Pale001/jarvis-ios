@@ -166,7 +166,7 @@ const seed = () => {
     habits: { [t]: 2 },
     focus: { len: 25, brk: 5, task: '', run: false, end: 0, left: 25 * 60, phase: 'work', n: 0 },
     sessions: [{ d: dm1, min: 75 }, { d: addDays(t, -2), min: 50 }, { d: addDays(t, -3), min: 100 }],
-    media: seedMedia(), docs: [], spaces: [{ id: uid(), t: 'Regali', items: [{ id: uid(), t: 'Pepper: orecchini', done: false }, { id: uid(), t: 'Happy: guanti da boxe', done: true }] }], projects: [], projArch: [],
+    media: seedMedia(), docs: [], spaces: [{ id: uid(), t: 'Regali', items: [{ id: uid(), t: 'Pepper: orecchini', done: false }, { id: uid(), t: 'Happy: guanti da boxe', done: true }] }], projects: [], projArch: [], props: [],
     topics: ['Energia', 'Intelligenza artificiale', 'Sci'],
     news: [
       { kind: 'Notizie', title: 'Bollette: cosa cambia da gennaio', src: 'esempio', url: '', sum: '' },
@@ -186,7 +186,7 @@ function seedMedia() { const t = today(); return [
 let S;
 const EMPTY = () => Object.assign(seed(), { tasks: [], events: [], notes: [], expenses: [], diary: [], habits: {}, sessions: [], news: [], media: [], docs: [], spaces: [] });
 try { S = JSON.parse(localStorage.getItem(KEY)) || EMPTY(); } catch (e) { S = EMPTY(); }
-S.media = S.media || seedMedia(); S.docs = S.docs || []; S.spaces = S.spaces || []; S.projects = S.projects || []; S.projArch = S.projArch || [];
+S.media = S.media || seedMedia(); S.docs = S.docs || []; S.spaces = S.spaces || []; S.projects = S.projects || []; S.projArch = S.projArch || []; S.props = S.props || [];
 const live = k => inMode(k) && !S.projArch.includes(k.prj);
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
 S.media.forEach(m => { if (m.plan && m.plan.d >= today() && !S.events.some(e => e.media === m.id)) planMedia(m, m.plan.d, m.plan.h); });
@@ -247,8 +247,9 @@ function parse(raw) {
     return { type: 'media', act: 'watch', title: cap(x), ep, se };
   }
   if ((mm = R.match(/^(?:ho\s+)?letto\s+(\d+)\s+pagine\s*(?:di|del|della|dello|dei)?\s*(.*)$/i))) return { type: 'media', act: 'pages', n: +mm[1], title: cap(mm[2].trim()) };
+  if ((mm = R.match(/^(?:ho\s+)?finito\s+di\s+giocare\s+(?:a\s+|ad\s+)?(.+)$/i))) return { type: 'media', act: 'finish', k: 'videogioco', title: cap(mm[1].trim()) };
   if ((mm = R.match(/^(?:ho\s+)?finito\s+(?:di\s+(?:leggere|vedere|guardare)\s+)?(.+)$/i))) return { type: 'media', act: 'finish', title: cap(mm[1].replace(/^(?:il|la|lo|l['’])\s*/i, '').trim()) };
-  if ((mm = R.match(/^da\s+(vedere|leggere|guardare)\s*:?\s*(.+)$/i))) return { type: 'media', act: 'todo', k: /leggere/i.test(mm[1]) ? 'libro' : 'film', title: cap(mm[2].trim()) };
+  if ((mm = R.match(/^da\s+(vedere|leggere|guardare|giocare|visitare)\s*:?\s*(.+)$/i))) return { type: 'media', act: 'todo', k: { leggere: 'libro', giocare: 'videogioco', visitare: 'posto' }[mm[1].toLowerCase()] || 'film', title: cap(mm[2].trim()) };
   let s = ' ' + raw.trim().replace(/[“”"]/g, '') + ' ';
   const low = () => s.toLowerCase();
   const take = re => { const m = low().match(re); if (m) { s = s.slice(0, m.index) + ' ' + s.slice(m.index + m[0].length); } return m; };
@@ -299,11 +300,11 @@ function applyParsed(r) {
   else if (r.type === 'spesa') { S.expenses.unshift({ id: uid(), a: r.amount, t: r.title, d: r.d || today() }); try { const q = JSON.parse(localStorage.getItem('jarvis-bridge-tx') || '[]'); const n = new Date(); q.push({ date: r.d || today(), time: pad(n.getHours()) + ':' + pad(n.getMinutes()), amount: r.amount, merchant: r.title }); localStorage.setItem('jarvis-bridge-tx', JSON.stringify(q)); } catch (e) {} toast('Spesa in Finanze, da confermare'); }
   else if (r.type === 'focus') { S.focus.len = r.min || 25; S.focus.task = r.title || S.focus.task; startFocus(true); S.tab = 'focus'; }
   else if (r.type === 'media') {
-    const m = findMedia(r.title);
-    if (r.act === 'watch') { if (m) { if (r.se) m.s = r.se; if (r.ep) m.e = r.ep; else if (m.k === 'serie') m.e = (m.e || 0) + 1; else mediaFinish(m); if (m.st === 'todo') m.st = 'corso'; if (m.k === 'serie' && m.eps && m.e >= m.eps) toast('Stagione finita!'); } else S.media.unshift(r.ep || r.se ? { id: uid(), k: 'serie', t: r.title, st: 'corso', s: r.se || 1, e: r.ep || 1, eps: 0, r: 0 } : { id: uid(), k: 'film', t: r.title, st: 'fine', fin: today(), r: 0 }); }
+    const m = findMedia(r.title, mediaScope(r));
+    if (r.act === 'watch') { if (m && m.st === 'fine' && !r.ep && !r.se) { toast('Era già in archivio: ' + m.t); return false; } if (m) { if (r.se) m.s = r.se; if (r.ep) m.e = r.ep; else if (isSer(m)) m.e = (m.e || 0) + 1; else mediaFinish(m); if (m.st === 'todo') m.st = 'corso'; if (isSer(m) && m.eps && m.e >= m.eps) toast('Stagione finita!'); } else S.media.unshift(r.ep || r.se ? { id: uid(), k: 'serie', t: r.title, st: 'corso', s: r.se || 1, e: r.ep || 1, eps: 0, r: 0 } : { id: uid(), k: 'film', t: r.title, st: 'fine', fin: today(), r: 0 }); }
     else if (r.act === 'pages') { if (m) { m.p = (m.p || 0) + r.n; if (m.st === 'todo') m.st = 'corso'; if (m.pages && m.p >= m.pages) mediaFinish(m); } else S.media.unshift({ id: uid(), k: 'libro', t: r.title, st: 'corso', p: r.n, pages: 0, r: 0 }); }
-    else if (r.act === 'finish') { if (m) mediaFinish(m); else { const k = S.tasks.find(x => !x.done && x.t.toLowerCase().includes(r.title.toLowerCase())); if (k) completeTask(k); else { toast('Non trovo «' + r.title + '»'); return false; } } }
-    else if (r.act === 'todo') S.media.unshift({ id: uid(), k: r.k, t: r.title, st: 'todo', p: 0, pages: 0, r: 0 });
+    else if (r.act === 'finish') { const k = r.k || (m && norm(m.t) === norm(r.title)) ? null : S.tasks.find(x => !x.done && x.t.toLowerCase().includes(r.title.toLowerCase())); if (k) completeTask(k); else if (m) mediaFinish(m); else { { toast('Non trovo «' + r.title + '»'); return false; } } }
+    else if (r.act === 'todo') { const d = findDups(r.title, r.k).find(x => x.kind === 'same'); if (d) { toast('C\'è già: ' + d.m.t + ' · ' + stLabel(d.m)); return false; } S.media.unshift({ id: uid(), k: r.k, t: r.title, st: 'todo', s: 1, e: 0, eps: 0, p: 0, pages: 0, r: 0, up: Date.now() }); }
     else if (r.act === 'plan') { let x = m; if (!x) { x = { id: uid(), k: r.k || 'film', t: r.title, st: 'todo', s: 1, e: 0, eps: 0, p: 0, pages: 0, r: 0 }; S.media.unshift(x); } planMedia(x, r.d, r.h); toast('In calendario: ' + x.t + ', ' + relDay(r.d) + ' ' + r.h); }
   }
   else if (r.type === 'done') { const q = r.title.toLowerCase(); const x = S.tasks.find(k => !k.done && k.t.toLowerCase().includes(q)) || S.tasks.find(k => !k.done && q.split(' ').some(w => w.length > 3 && k.t.toLowerCase().includes(w))); if (!x) { toast('Non trovo un\'attività simile'); return false; } completeTask(x); if (!x.rec) toast('Fatto: ' + x.t); }
@@ -317,7 +318,7 @@ const describe = r => {
   if (r.rec) bits.push(['', r.rec]);
   if (r.type === 'spesa') bits.push(['b', r.amount.toFixed(2).replace('.', ',') + ' €']);
   if (r.type === 'focus') bits.push(['b', r.min + ' minuti']);
-  if (r.type === 'media') { const m = findMedia(r.title); bits.push(['b', { watch: r.ep ? 'episodio ' + r.ep + (r.se ? ' · stagione ' + r.se : '') : m && m.k === 'serie' ? '+1 episodio' : 'visto', pages: '+' + r.n + ' pagine', finish: 'finito', plan: 'in calendario ' + relDay(r.d || today()) + ' ' + (r.h || ''), todo: r.k === 'libro' ? 'da leggere' : 'da vedere' }[r.act]]); bits.push(['', m ? 'già in archivio' : 'nuovo']); }
+  if (r.type === 'media') { const m = findMedia(r.title, mediaScope(r)); bits.push(['b', { watch: r.ep ? 'episodio ' + r.ep + (r.se ? ' · stagione ' + r.se : '') : m && isSer(m) ? '+1 episodio' : 'visto', pages: '+' + r.n + ' pagine', finish: 'finito', plan: 'in calendario ' + relDay(r.d || today()) + ' ' + (r.h || ''), todo: (CAT[r.k] || CAT.film).st[0].toLowerCase() }[r.act]]); bits.push(['', m ? 'già in archivio' : 'nuovo']); }
   return `<span class="tag">${KIND[r.type]}</span>` + bits.map(([c, x]) => `<span class="tag ${c}">${esc(x)}</span>`).join('');
 };
 
@@ -466,7 +467,7 @@ function phaseDone() {
 
 /* ---------- sheets ---------- */
 let sheetKind = '';
-const openSheet = (html, kind) => { sheetKind = kind; $('#sheet').innerHTML = '<div class="grab"></div>' + html; document.body.classList.add('open'); $('#layer').classList.add('open'); const f = $('#sheet [autofocus]'); if (f) setTimeout(() => f.focus(), 50); };
+const openSheet = (html, kind) => { sheetKind = kind; $('#sheet').innerHTML = '<div class="grab"></div>' + html; $('#layer').classList.add('open'); const f = $('#sheet [autofocus]'); if (f) setTimeout(() => f.focus(), 50); };
 const closeSheet = () => { sheetKind = ''; $('#layer').classList.remove('open'); stopDict(); };
 const sheetHead = t => `<div class="row sp"><h1 style="font-size:24px">${t}</h1><button class="ib" style="background:none;margin-right:-10px" data-a="close" aria-label="Chiudi">${svg('x', 18, 2)}</button></div>`;
 
@@ -538,7 +539,7 @@ async function askClaude(prompt, out, search = false) {
 }
 
 /* spazi */
-const SPACES = [['focus', 'Focus', () => S.focus.run ? 'in corso' : 'timer Pomodoro'], ['gym', 'Palestra', 'scheda e progressi'], ['heart', 'Benessere', 'tracker, acqua, abitudini'], ['book', 'Diario', () => S.diary.length + ' righe di sera'], ['money', 'Finanze', 'movimenti e budget'], ['user', 'Contatti', 'persone'], ['folder', 'Progetti', 'vista in Attività'], ['log', 'Registro', 'tempo di lavoro'], ['check', 'Revisione', 'settimana e obiettivi'], ['box', 'Archivio', 'visti, letti, documenti'], ['rss', 'Novità', 'podcast, video, notizie'], ['gear', 'Impostazioni', 'dati di esempio']];
+const SPACES = [['focus', 'Focus', () => S.focus.run ? 'in corso' : 'timer Pomodoro'], ['gym', 'Palestra', 'scheda e progressi'], ['heart', 'Benessere', 'tracker, acqua, abitudini'], ['book', 'Diario', () => S.diary.length + ' righe di sera'], ['money', 'Finanze', 'movimenti e budget'], ['user', 'Contatti', 'persone'], ['folder', 'Progetti', 'vista in Attività'], ['log', 'Registro', 'tempo di lavoro'], ['check', 'Revisione', 'settimana e obiettivi'], ['box', 'Archivio', () => S.media.length + ' voci, documenti'], ['rss', 'Novità', 'podcast, video, notizie'], ['gear', 'Impostazioni', 'dati di esempio']];
 function openSpazi() {
   openSheet(`${sheetHead('Spazi')}
   <div><div class="cap" style="margin-bottom:8px">Azioni rapide</div><div class="grid2">${[['gym', 'Allenati ora', 'qa-gym'], ['focus', 'Timer recupero', 'qa-rest'], ['money', 'Aggiungi spesa', 'qa-spesa'], ['check', 'Segna abitudine', 'qa-hab']].map(([i, l, a]) => `<button class="btn" style="justify-content:flex-start;font-weight:500" data-a="${a}">${svg(i, 18)}${l}</button>`).join('')}</div></div>
@@ -585,12 +586,54 @@ function openSerale() {
 }
 
 /* ---------- archivio ---------- */
-const KL = { serie: 'Serie', film: 'Film', libro: 'Libro' };
-function findMedia(q) { q = (q || '').toLowerCase().trim(); if (!q) return null; const T = m => m.t.toLowerCase(); return S.media.find(m => T(m) === q) || S.media.find(m => T(m).includes(q) || q.includes(T(m))) || S.media.find(m => q.split(' ').some(w => w.length > 3 && T(m).includes(w))) || null; }
-function mediaFinish(m) { m.st = 'fine'; m.fin = today(); if (m.k === 'libro' && m.pages) m.p = m.pages; if (m.k === 'serie' && m.eps) m.e = m.eps; }
-const prog = m => m.k === 'serie' ? `Stagione ${m.s || 1} · episodio ${m.e || 0}${m.eps ? ' di ' + m.eps : ''}` : m.k === 'libro' ? (m.p || m.pages ? `${m.p || 0}${m.pages ? ' di ' + m.pages : ''} pagine` : '') : '';
-const stars = m => [1, 2, 3, 4, 5].map(i => `<button data-a="mrate" data-id="${m.id}" data-v="${i}" aria-label="Voto ${i} su 5" style="color:${i <= (m.r || 0) ? 'var(--hot)' : 'var(--line)'};font-size:22px;min-width:30px;min-height:40px">★</button>`).join('');
-let arTab = 'media', mKind = 'Tutto', mSt = 'corso';
+const MST = ['todo', 'corso', 'fine'];
+/* f: campi propri della categoria. au e yr sono comuni, il resto sta in m.x */
+const CAT = {
+  film: { l: 'Film', pl: 'Film', st: ['Da vedere', 'Sto guardando', 'Visto'], au: 'Regista', yr: 'Anno', f: [['duration', 'Durata (min)'], ['cast', 'Cast principale'], ['country', 'Paese']], v: 'Guardare: ', min: 120 },
+  serie: { l: 'Serie', pl: 'Serie', st: ['Da vedere', 'Sto guardando', 'Vista'], au: 'Creatore', yr: 'Anni', f: [['seasons', 'Stagioni / episodi'], ['platform', 'Piattaforma']], v: 'Guardare: ', min: 50 },
+  anime: { l: 'Anime', pl: 'Anime', st: ['Da vedere', 'Sto guardando', 'Visto'], au: 'Studio', yr: 'Anno', f: [['seasons', 'Stagioni / episodi'], ['source', "Manga d'origine"]], v: 'Guardare: ', min: 50 },
+  libro: { l: 'Libro', pl: 'Libri', st: ['Da leggere', 'Sto leggendo', 'Letto'], au: 'Autore', yr: 'Anno', f: [['publisher', 'Casa editrice'], ['isbn', 'ISBN'], ['translator', 'Traduttore']], v: 'Leggere: ', min: 30 },
+  videogioco: { l: 'Videogioco', pl: 'Videogiochi', st: ['Da giocare', 'Sto giocando', 'Giocato'], au: 'Sviluppatore', yr: 'Anno', f: [['platform', 'Piattaforma'], ['hours', 'Ore giocate'], ['completion', 'Completamento']], v: 'Giocare: ', min: 60 },
+  contenuto: { l: 'Contenuto', pl: 'Contenuti', st: ['Da vedere', 'In corso', 'Visto'], au: 'Autore', yr: 'Anno', f: [['type', 'Tipo (podcast, documentario…)'], ['platform', 'Piattaforma'], ['duration', 'Durata']], v: 'Guardare: ', min: 60 },
+  mostra: { l: 'Mostra', pl: 'Mostre', st: ['Da visitare', 'In programma', 'Visitata'], au: 'Artista', yr: 'Anno', f: [['place', 'Luogo'], ['city', 'Città']], v: 'Visitare: ', min: 120 },
+  posto: { l: 'Posto', pl: 'Posti', st: ['Da visitare', 'In programma', 'Visitato'], au: '', yr: 'Anno', f: [['city', 'Città'], ['country', 'Paese'], ['type', 'Tipo'], ['with', 'Con chi']], v: 'Visitare: ', min: 120 }
+};
+const isSer = m => m.k === 'serie' || m.k === 'anime';
+const stLabel = m => (CAT[m.k] || CAT.film).st[MST.indexOf(m.st)] || '';
+
+/* titoli e doppioni: maiuscole, accenti, apostrofi e articoli non contano */
+const normC = new Map();
+function norm(x) {
+  x = x || ''; let n = normC.get(x);
+  if (n === undefined) { n = x.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim().replace(/^(il|lo|la|i|gli|le|l|un|una|uno|the|a|an) (?=.)/, ''); if (normC.size > 8000) normC.clear(); normC.set(x, n); }
+  return n;
+}
+const nums = n => n.split(' ').filter(w => /^(\d+|ii|iii|iv|v|vi|vii|viii|ix|x)$/.test(w)).join(',');
+function lev(a, b) { let p = Array.from({ length: b.length + 1 }, (_, j) => j); for (let i = 1; i <= a.length; i++) { const c = [i]; for (let j = 1; j <= b.length; j++) c[j] = Math.min(p[j] + 1, c[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); p = c; } return p[b.length]; }
+/* 1 = uguali; i seguiti (Rocky II e Rocky III) non sono doppioni */
+function relation(a, b) { if (a === b) return 1; const M = Math.max(a.length, b.length); if (Math.abs(a.length - b.length) > M * .15 || nums(a) !== nums(b)) return 0; return 1 - lev(a, b) / M; }
+/* stesso titolo ma autori diversi (Pensieri di Pascal e di Marco Aurelio): opere diverse */
+function sameAuthor(a, b) { const w = x => norm(x).split(' ').filter(y => y.length > 3); const A = w(a), B = w(b); return !A.length || !B.length || A.some(x => B.includes(x)); }
+function findDups(t, k, au = '', exId = '') {
+  const n = norm(t), out = []; if (n.length < 2) return out;
+  for (const m of S.media) {
+    if (m.id === exId) continue; const r = relation(n, norm(m.t));
+    if (m.k === k) { if (r >= .85 && sameAuthor(au, m.au)) out.push({ m, kind: r === 1 ? 'same' : 'similar' }); } else if (r === 1) out.push({ m, kind: 'other' });
+  }
+  const o = { same: 0, similar: 1, other: 2 }; return out.sort((a, b) => o[a.kind] - o[b.kind]).slice(0, 4);
+}
+const mediaScope = r => r.k ? [r.k] : r.act === 'pages' ? ['libro'] : r.ep || r.se ? ['serie', 'anime'] : r.act === 'watch' || r.act === 'plan' ? ['film', 'serie', 'anime', 'contenuto', 'mostra', 'posto'] : null;
+function findMedia(q, kinds) {
+  const n = norm(q); if (!n) return null;
+  const rank = m => ({ corso: 0, todo: 1 }[m.st] ?? 2);
+  const pool = S.media.filter(m => !kinds || kinds.includes(m.k)).sort((a, b) => rank(a) - rank(b));
+  const has = (a, b) => b.length > 3 && (' ' + a + ' ').includes(' ' + b + ' ');
+  return pool.find(m => norm(m.t) === n) || pool.find(m => m.st !== 'fine' && has(norm(m.t), n)) || pool.find(m => m.st === 'corso' && has(n, norm(m.t)))
+    || pool.find(m => m.st === 'corso' && n.split(' ').some(w => w.length > 3 && has(norm(m.t), w))) || null;
+}
+function mediaFinish(m) { if (m.st !== 'fine') { m.fin = today(); m.up = Date.now(); } m.st = 'fine'; if (m.k === 'libro' && m.pages) m.p = m.pages; if (isSer(m) && m.eps) m.e = m.eps; }
+const prog = m => isSer(m) && (m.k === 'serie' || m.e || m.eps) && (m.st === 'corso' || m.e || m.eps) ? `Stagione ${m.s || 1} · episodio ${m.e || 0}${m.eps ? ' di ' + m.eps : ''}` : m.k === 'libro' ? (m.p || m.pages ? `${m.p || 0}${m.pages ? ' di ' + m.pages : ''} pagine` : '') : '';
+let arTab = 'media', mKind = '', mSt = 'corso', mView = 'voci', mQ = '', mUni = '', mSort = 'az', mStar = false, mEra = '', mMax = 60, arScroll = 0;
 let idb = null; const mem = {};
 const idbOpen = () => new Promise(res => { try { const r = indexedDB.open('jarvis-prova-docs', 1); r.onupgradeneeded = () => r.result.createObjectStore('f'); r.onsuccess = () => res(idb = r.result); r.onerror = () => res(null); } catch (e) { res(null); } });
 async function putBlob(id, b) { mem[id] = b; const d = idb || await idbOpen(); if (d) try { d.transaction('f', 'readwrite').objectStore('f').put(b, id); } catch (e) {} }
@@ -601,17 +644,13 @@ function openArchivio() {
   const finY = S.media.filter(m => m.st === 'fine' && (m.fin || '').startsWith(y)); const cnt = k => finY.filter(m => m.k === k).length;
   let body = '';
   if (arTab === 'media') {
-    const list = S.media.filter(m => (mKind === 'Tutto' || KL[m.k] === mKind) && m.st === mSt);
     const planned = S.media.filter(m => m.plan && m.plan.d >= t).sort((a, b) => (a.plan.d + a.plan.h).localeCompare(b.plan.d + b.plan.h));
     const ups = S.media.filter(m => m.nextWhat).sort((a, b) => (a.next || '9').localeCompare(b.next || '9'));
     body = `<div class="card" style="display:flex;flex-direction:column;gap:6px"><div class="row sp"><b style="font-weight:600">In programma</b><button class="chip" data-a="mrel">${SAMPLE ? 'Prossime uscite' : 'Uscite (serve Claude)'}</button></div>${planned.map(m => `<button class="row sp" data-a="mplan" data-id="${m.id}" style="min-height:40px;width:100%;text-align:left"><span>${esc(m.t)}</span><span class="sm" style="color:var(--acc)">${relDay(m.plan.d)} ${m.plan.h}</span></button>`).join('') || '<span class="sm mut">Niente pianificato. Usa «Pianifica» o di\' «stasera guardo Daredevil».</span>'}${ups.length ? `<div class="cap" style="margin-top:6px">In uscita</div>` + ups.map(m => `<div class="row sp" style="min-height:36px"><span class="sm">${esc(m.t)}<br><span class="xs mut">${esc(m.nextWhat)}</span></span><span class="sm" style="color:${m.next ? 'var(--hot)' : 'var(--mut)'}">${m.next ? relDay(m.next) : 'data non annunciata'}</span></div>`).join('') : ''}</div>
-    <div class="card row sp" style="padding:12px"><span class="sm">Finiti nel ${y}</span><span class="sm"><b>${cnt('film')}</b> film · <b>${cnt('serie')}</b> serie · <b>${cnt('libro')}</b> libri</span></div>
-    <div class="row" style="gap:6px;flex-wrap:wrap">${['Tutto', 'Serie', 'Film', 'Libro'].map(k => `<button class="chip" data-a="mkind" data-v="${k}" aria-pressed="${mKind === k}">${k === 'Libro' ? 'Libri' : k}</button>`).join('')}</div>
-    <div class="seg" role="group" aria-label="Stato">${[['corso', 'In corso'], ['todo', 'Da fare'], ['fine', 'Finiti']].map(([k, l]) => `<button data-a="mst" data-v="${k}" aria-pressed="${mSt === k}" style="flex:1">${l} ${S.media.filter(m => m.st === k && (mKind === 'Tutto' || KL[m.k] === mKind)).length}</button>`).join('')}</div>
-    <div>${list.map(m => `<div style="padding:12px 0;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:8px"><div class="row sp" style="align-items:flex-start"><div><span class="tag ${m.k === 'serie' ? 'b' : m.k === 'libro' ? 'o' : ''}">${KL[m.k]}</span> <b style="font-weight:600">${esc(m.t)}</b>${m.info ? `<div class="xs mut">${esc(m.info)}</div>` : ''}${prog(m) ? `<div class="sm mut">${esc(prog(m))}</div>` : ''}</div><button class="ib" style="background:none;width:36px;height:36px" data-a="mdel" data-id="${m.id}" aria-label="Elimina ${esc(m.t)}">${svg('x', 16)}</button></div>
-      <div class="row" style="gap:6px;flex-wrap:wrap">${m.st !== 'fine' && m.k === 'serie' ? `<button class="chip" data-a="mep" data-id="${m.id}">+1 episodio</button><button class="chip" data-a="mseas" data-id="${m.id}">Stagione dopo</button>` : ''}${m.st !== 'fine' && m.k === 'libro' ? `<button class="chip" data-a="mpg" data-id="${m.id}">+20 pagine</button>` : ''}${m.st !== 'fine' ? `<button class="chip" data-a="mplan" data-id="${m.id}">${m.plan && m.plan.d >= t ? 'Pianificato ' + relDay(m.plan.d).toLowerCase() : 'Pianifica'}</button>` : ''}${m.st === 'todo' ? `<button class="chip" data-a="mstart" data-id="${m.id}">Inizia</button>` : ''}${m.st !== 'fine' ? `<button class="chip" data-a="mfin" data-id="${m.id}">Finito</button>` : ''}${SAMPLE && !m.info ? `<button class="chip" data-a="minfo" data-id="${m.id}">Completa con Claude</button>` : ''}</div>
-      ${m.st === 'fine' ? `<div class="row" style="gap:0">${stars(m)}<span class="xs mut" style="margin-left:8px">${m.fin ? relDay(m.fin) : ''}</span></div>` : ''}</div>`).join('') || '<p class="mut sm">Niente qui.</p>'}</div>
-    <form id="mf" class="card" style="display:flex;flex-direction:column;gap:8px"><b style="font-weight:600">Aggiungi a «${mSt === 'fine' ? 'Finiti' : mSt === 'todo' ? 'Da fare' : 'In corso'}»</b><div class="row"><select id="mk" class="in" style="width:auto;padding:0 8px" aria-label="Tipo"><option value="serie">Serie</option><option value="film">Film</option><option value="libro">Libro</option></select><input id="mt" class="in" placeholder="Titolo" aria-label="Titolo"></div><button class="btn">Aggiungi</button><p class="xs mut" style="margin:0">Più veloce con il +: «visto episodio 6 di Daredevil», «letto 30 pagine di Dune», «finito Dune», «da vedere Oppenheimer».</p></form>`;
+    <div class="card row sp" style="padding:12px"><span class="sm">Finiti nel ${y}</span><span class="sm"><b>${cnt('film')}</b> film · <b>${cnt('serie') + cnt('anime')}</b> serie · <b>${cnt('libro')}</b> libri · <b>${cnt('videogioco')}</b> giochi</span></div>
+    <div class="row"><input id="mq" class="in" type="search" value="${esc(mQ)}" placeholder="Cerca titolo, autore, universo…" aria-label="Cerca in archivio"><button class="ib dk" data-a="mnew" aria-label="Aggiungi all'archivio">${svg('plus', 20, 2.2)}</button></div>
+    <div class="row" style="gap:6px;flex-wrap:wrap">${[['voci', 'Voci'], ['uni', 'Universi'], ['prop', 'Da spuntare' + (S.props.length ? ' ' + S.props.length : '')], ['dup', 'Doppioni']].map(([k, l]) => `<button class="chip" data-a="mview" data-v="${k}" aria-pressed="${mView === k}">${l}</button>`).join('')}</div>
+    <div id="mbody" style="display:flex;flex-direction:column;gap:14px">${mediaBody()}</div>`;
   } else if (arTab === 'fine') {
     const done = S.tasks.filter(k => k.done).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0)); const nar = S.notes.filter(n => n.arch);
     body = `<div><h2 style="margin-bottom:4px">Attività fatte · ${done.length}</h2>${done.slice(0, 40).map(k => `<div class="task"><span style="flex:1"><span class="done-t">${esc(k.t)}</span><br><span class="xs mut">${esc(k.prj || '')}${k.doneAt ? ' · ' + relDay(dkey(new Date(k.doneAt))) : ''}</span></span><button class="chip" data-a="tog" data-id="${k.id}">Ripristina</button></div>`).join('') || '<p class="mut sm">Nessuna.</p>'}</div>
@@ -623,22 +662,120 @@ function openArchivio() {
   }
   openSheet(`${sheetHead('Archivio')}<div class="seg" role="group" aria-label="Sezione">${[['media', 'Visti e letti'], ['fine', 'Finite'], ['doc', 'Documenti']].map(([k, l]) => `<button data-a="artab" data-v="${k}" aria-pressed="${arTab === k}" style="flex:1">${l}</button>`).join('')}</div>${body}`, 'archivio');
 }
-async function mediaInfo(m) {
-  if (!SAMPLE) return;
+const mMeta = m => [m.au, m.yr, m.ge, m.own ? 'posseduto' : ''].filter(Boolean).slice(0, 3).join(' · ');
+const inKind = m => !mKind || m.k === mKind;
+const mMatch = (m, n) => !n || norm([m.t, m.orig, m.u, m.au, m.ge, m.rec, m.info, m.note, ...Object.values(m.x || {})].join(' ')).includes(n);
+const kindChips = list => { const c = {}; list.forEach(m => c[m.k] = (c[m.k] || 0) + 1); return `<div class="row" style="gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 -20px;padding:0 20px">${[['', 'Tutto', list.length]].concat(Object.keys(CAT).map(k => [k, CAT[k].pl, c[k] || 0])).map(([k, l, n]) => `<button class="chip" style="flex:none" data-a="mkind" data-v="${k}" aria-pressed="${mKind === k}">${l} ${n}</button>`).join('')}</div>`; };
+const moreBtn = n => n > mMax ? `<button class="btn ghost" data-a="mmore">Mostra altri ${Math.min(60, n - mMax)} di ${n - mMax}</button>` : '';
+function mediaRow(m) {
+  const t = today(), tag = mKind ? '' : `<span class="tag ${isSer(m) ? 'b' : m.k === 'libro' ? 'o' : ''}">${CAT[m.k].l}</span> `, meta = mMeta(m) || m.info || '';
+  const main = `<button data-a="medit" data-id="${m.id}" style="flex:1;text-align:left;min-height:48px;padding:6px 0"><div>${tag}<span style="font-weight:500">${esc(m.t)}</span>${m.star ? ' <span style="color:var(--hot)" title="Essenziale" aria-label="essenziale">◆</span>' : ''}</div>${meta ? `<div class="xs mut">${esc(meta)}</div>` : ''}${m.st === 'corso' && prog(m) ? `<div class="sm mut">${esc(prog(m))}</div>` : ''}${m.u && !mUni ? `<div class="xs" style="color:var(--acc)">Universo ${esc(m.u)}</div>` : ''}</button>`;
+  if (m.st === 'corso') return `<div style="padding:8px 0;border-bottom:1px solid var(--line)"><div class="row">${main}</div><div class="row" style="gap:6px;flex-wrap:wrap">${isSer(m) ? `<button class="chip" data-a="mep" data-id="${m.id}">+1 episodio</button><button class="chip" data-a="mseas" data-id="${m.id}">Stagione dopo</button>` : ''}${m.k === 'libro' ? `<button class="chip" data-a="mpg" data-id="${m.id}">+20 pagine</button>` : ''}<button class="chip" data-a="mplan" data-id="${m.id}">${m.plan && m.plan.d >= t ? 'Pianificato ' + relDay(m.plan.d).toLowerCase() : 'Pianifica'}</button><button class="chip" data-a="mfin" data-id="${m.id}">Finito</button></div></div>`;
+  if (m.st === 'todo') return `<div class="task">${main}<button class="chip" data-a="mfin" data-id="${m.id}" aria-label="Segna ${esc(CAT[m.k].st[2].toLowerCase())}: ${esc(m.t)}">${CAT[m.k].st[2]}</button></div>`;
+  return `<div class="task">${main}<span class="xs" style="color:var(--hot);text-align:right">${m.r ? '★'.repeat(m.r) : ''}${m.fin ? `<br><span class="mut">${relDay(m.fin)}</span>` : ''}</span></div>`;
+}
+function mediaBody() {
+  if (mView === 'uni') return uniBody(); if (mView === 'prop') return propBody(); if (mView === 'dup') return dupBody();
+  const n = norm(mQ), base = S.media.filter(m => (!mUni || m.u === mUni) && mMatch(m, n)), kind = base.filter(inKind), st = kind.filter(m => m.st === mSt);
+  const eras = [...new Set(st.map(m => m.era).filter(Boolean))], stars = st.filter(m => m.star).length;
+  if (mEra && !eras.includes(mEra)) mEra = ''; if (!stars) mStar = false;
+  const list = st.filter(m => (!mStar || m.star) && (!mEra || m.era === mEra));
+  list.sort((a, b) => (mSort === 'rec' ? (b.fin || '').localeCompare(a.fin || '') || (b.up || 0) - (a.up || 0) : mSort === 'voto' ? (b.r || 0) - (a.r || 0) : 0) || norm(a.t).localeCompare(norm(b.t)));
+  const L = mKind ? CAT[mKind].st : ['Da fare', 'In corso', 'Finiti'];
+  return `${mUni ? `<div class="card row sp" style="padding:12px"><b style="font-weight:600">Universo ${esc(mUni)}</b><button class="chip" data-a="muni" data-v="">Tutte le voci</button></div>` : ''}${kindChips(base)}
+    <div class="seg" role="group" aria-label="Stato">${[['corso', L[1]], ['todo', L[0]], ['fine', L[2]]].map(([k, l]) => `<button data-a="mst" data-v="${k}" aria-pressed="${mSt === k}" style="flex:1;padding:8px 6px">${l} ${kind.filter(m => m.st === k).length}</button>`).join('')}</div>
+    <div class="row" style="gap:6px;flex-wrap:wrap">${stars ? `<button class="chip" data-a="mstar" aria-pressed="${mStar}">◆ Essenziali ${stars}</button>` : ''}${eras.length > 1 || mEra ? `<select id="mera" class="chip" style="font-size:13px!important;max-width:190px" aria-label="Epoca"><option value="">Tutte le epoche</option>${eras.map(e => `<option ${e === mEra ? 'selected' : ''}>${esc(e)}</option>`).join('')}</select>` : ''}<select id="msort" class="chip" style="font-size:13px!important" aria-label="Ordina">${[['az', 'A → Z'], ['rec', 'Più recenti'], ['voto', 'Voto']].map(([k, l]) => `<option value="${k}" ${k === mSort ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+    <div>${list.slice(0, mMax).map(mediaRow).join('') || '<p class="mut sm">Niente qui.</p>'}</div>${moreBtn(list.length)}
+    <p class="xs mut" style="margin:0">Più veloce con il +: «visto episodio 6 di Daredevil», «letto 30 pagine di Dune», «finito Dune», «da giocare Bloodborne».</p>`;
+}
+function uniBody() {
+  const n = norm(mQ), by = {}; S.media.forEach(m => { if (m.u) (by[m.u] = by[m.u] || []).push(m); });
+  return Object.entries(by).filter(([u]) => !n || norm(u).includes(n)).sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0])).map(([u, l]) => { const d = l.filter(m => m.st === 'fine').length, c = {}; l.forEach(m => c[m.k] = (c[m.k] || 0) + 1);
+    return `<button class="card" data-a="muni" data-v="${esc(u)}" style="text-align:left;display:flex;flex-direction:column;gap:8px"><span class="row sp"><b style="font-weight:600">${esc(u)}</b><span class="sm mut">${d} di ${l.length}</span></span><span style="height:5px;border-radius:5px;background:var(--soft);overflow:hidden;width:100%"><span style="display:block;height:100%;width:${d / l.length * 100}%;background:var(--acc)"></span></span><span class="xs mut">${Object.entries(c).map(([k, x]) => x + ' ' + (x === 1 ? CAT[k].l : CAT[k].pl).toLowerCase()).join(' · ')}</span></button>`; }).join('') || '<p class="mut sm">Nessun universo. Si crea dal campo «Universo o saga» di una voce.</p>';
+}
+function propBody() {
+  const n = norm(mQ), base = S.props.filter(m => mMatch(m, n)), list = base.filter(inKind);
+  return `<p class="sm mut" style="margin:0">Titoli proposti: segna quelli che hai già fatto o che vuoi fare, nascondi gli altri. Quelli segnati passano in archivio.</p>${kindChips(base)}<div>${list.slice(0, mMax).map(m => `<div style="padding:10px 0;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:8px"><div><span style="font-weight:500">${esc(m.t)}</span><div class="xs mut">${esc(mMeta(m))}</div></div><div class="row" style="gap:6px"><button class="chip" data-a="mprop" data-id="${m.id}" data-v="fine">${CAT[m.k].st[2]}</button><button class="chip" data-a="mprop" data-id="${m.id}" data-v="todo">${CAT[m.k].st[0]}</button><button class="chip" data-a="mprop" data-id="${m.id}" data-v="">Nascondi</button></div></div>`).join('') || '<p class="mut sm">Niente da spuntare.</p>'}</div>${moreBtn(list.length)}`;
+}
+function scanDups() {
+  const out = [], by = {}; S.media.forEach(m => (by[m.k] = by[m.k] || []).push(m));
+  Object.values(by).forEach(l => { for (let i = 0; i < l.length; i++) for (let j = i + 1; j < l.length; j++) { const a = l[i], b = l[j]; if ((a.nd || []).includes(b.id) || (b.nd || []).includes(a.id)) continue; const r = relation(norm(a.t), norm(b.t)); if (r >= .85 && sameAuthor(a.au, b.au)) out.push([a, b, r]); } });
+  return out.sort((x, y) => y[2] - x[2]);
+}
+function dupBody() {
+  const l = scanDups();
+  return `<p class="sm mut" style="margin:0">${l.length ? (l.length === 1 ? 'Una coppia' : l.length + ' coppie') + ' da controllare. «Unisci» tiene la prima e la completa con i dati della seconda.' : 'Nessun doppione trovato.'}</p>${l.slice(0, 40).map(([a, b]) => `<div class="card" style="display:flex;flex-direction:column;gap:8px">${[a, b].map(m => `<div><span style="font-weight:500">${esc(m.t)}</span><div class="xs mut">${esc([CAT[m.k].l, stLabel(m), mMeta(m)].filter(Boolean).join(' · '))}</div></div>`).join('')}<div class="row" style="gap:6px"><button class="chip" data-a="mmerge" data-id="${a.id}" data-v="${b.id}">Unisci</button><button class="chip" data-a="mnodup" data-id="${a.id}" data-v="${b.id}">Non sono doppioni</button></div></div>`).join('')}`;
+}
+/* completa a con i dati di b: non cancella niente e lo stato non torna indietro */
+function fillMedia(a, b) {
+  Object.keys(b).forEach(k => { if (['id', 'k', 't', 'st', 'nd', 'up', 'x'].includes(k)) return; if (a[k] == null || a[k] === '' || a[k] === 0 || a[k] === false) a[k] = b[k]; });
+  if (b.x) a.x = Object.assign({}, b.x, Object.fromEntries(Object.entries(a.x || {}).filter(([, v]) => v)));
+  if (MST.indexOf(b.st) > MST.indexOf(a.st)) a.st = b.st;
+}
+function mergeMedia(a, b) { fillMedia(a, b); S.events.forEach(e => { if (e.media === b.id) e.media = a.id; }); S.media = S.media.filter(m => m !== b); a.up = Date.now(); }
+
+/* scheda di una voce */
+let mLink = '', mForce = false;
+function openMedia(id) {
+  const el = $('#sheet'); if (sheetKind === 'archivio') arScroll = el.scrollTop;
+  const m = S.media.find(x => x.id === id) || { id: '', k: mKind || 'film', t: '', st: mSt, u: mUni }; mLink = ''; mForce = false;
+  openSheet(`<div class="row sp"><button class="row sm mut" data-a="mback" style="min-height:44px">${svg('back', 18, 2)}Archivio</button>${id ? `<button class="chip" data-a="mdel" data-id="${m.id}" style="color:var(--hot)">Elimina</button>` : ''}</div>
+  <form id="mef" data-id="${m.id}" style="display:flex;flex-direction:column;gap:10px"><input id="me-t" class="in" style="font-weight:600" value="${esc(m.t)}" placeholder="Titolo" aria-label="Titolo" required ${id ? '' : 'autofocus'}><div id="me-dup"></div>
+  <label class="sm mut">Categoria<select id="me-k" class="in">${Object.keys(CAT).map(k => `<option value="${k}" ${k === m.k ? 'selected' : ''}>${CAT[k].l}</option>`).join('')}</select></label>
+  <div id="me-dyn" style="display:flex;flex-direction:column;gap:10px">${mediaFields(m)}</div>
+  <label class="sm mut">Universo o saga<input id="me-u" class="in" list="unil" value="${esc(m.u)}" placeholder="es. Harry Potter"><datalist id="unil">${[...new Set(S.media.map(x => x.u).filter(Boolean))].sort().map(u => `<option value="${esc(u)}">`).join('')}</datalist></label>
+  <div class="cap" style="margin-top:6px">I tuoi dati</div>
+  <div class="row"><span class="sm mut" style="flex:1">Voto</span><span id="me-r" data-v="${m.r || 0}">${[1, 2, 3, 4, 5].map(i => `<button type="button" data-a="mrate" data-v="${i}" aria-label="Voto ${i} su 5" style="color:${i <= (m.r || 0) ? 'var(--hot)' : 'var(--line)'};font-size:26px;min-width:36px;min-height:44px">★</button>`).join('')}</span></div>
+  <div class="grid2"><label class="sm mut">Finito il<input id="me-fin" type="date" class="in" value="${esc(m.fin)}"></label><label class="sm mut">Consigliato da<input id="me-rec" class="in" value="${esc(m.rec)}"></label></div>
+  <div class="grid2"><label class="row sm" style="min-height:44px"><input id="me-own" type="checkbox" ${m.own ? 'checked' : ''}>Posseduto</label><label class="row sm" style="min-height:44px"><input id="me-star" type="checkbox" ${m.star ? 'checked' : ''}>Essenziale ◆</label></div>
+  <textarea id="me-n" class="in" style="min-height:80px" placeholder="Note" aria-label="Note">${esc(m.note)}</textarea>
+  ${m.src || m.info || m.orig ? `<p class="xs mut" style="margin:0">${esc([m.orig ? 'Titolo originale: ' + m.orig : '', m.info, m.src ? 'Nelle liste: ' + m.src : '', m.era].filter(Boolean).join(' · '))}</p>` : ''}
+  ${SAMPLE ? '<button type="button" class="btn ghost" data-a="minfo">Cerca i dati con Claude</button>' : ''}${id && m.st !== 'fine' ? `<button type="button" class="btn ghost" data-a="mplan" data-id="${m.id}">Metti in calendario</button>` : ''}<button class="btn acc">Salva</button></form>`, 'media:' + m.id);
+  el.scrollTop = 0; if (!id) mediaDup();
+}
+function mediaFields(m) {
+  const c = CAT[m.k], x = m.x || {}, i = (id, l, v, n) => `<label class="sm mut">${esc(l)}<input id="${id}" class="in" value="${esc(v)}" ${n ? 'type="number" inputmode="numeric" min="0"' : ''}></label>`;
+  return `<div class="seg" id="me-st" role="group" aria-label="Stato">${MST.map((k, j) => `<button type="button" data-a="mest" data-v="${k}" aria-pressed="${m.st === k}" style="flex:1;padding:8px 6px">${c.st[j]}</button>`).join('')}</div>
+  ${isSer(m) ? `<div class="grid3">${i('me-s', 'Stagione', m.s || 1, 1)}${i('me-e', 'Episodio', m.e || 0, 1)}${i('me-eps', 'Su', m.eps || '', 1)}</div>` : m.k === 'libro' ? `<div class="grid2">${i('me-p', 'Pagina', m.p || '', 1)}${i('me-pages', 'Pagine', m.pages || '', 1)}</div>` : ''}
+  <div class="grid2">${c.au ? i('me-au', c.au, m.au) : ''}${i('me-yr', c.yr, m.yr)}${m.k === 'posto' ? '' : i('me-ge', 'Genere', m.ge)}${c.f.map(([k, l]) => i('mx-' + k, l, x[k])).join('')}</div>`;
+}
+function mediaDraft() {
+  const g = id => { const e = $('#' + id); return e ? e.value.trim() : undefined; }, o = { k: $('#me-k').value, t: g('me-t'), st: $('#me-st [aria-pressed=true]').dataset.v, u: g('me-u'), fin: g('me-fin'), rec: g('me-rec'), note: g('me-n'), own: $('#me-own').checked, star: $('#me-star').checked, r: +$('#me-r').dataset.v, x: {} };
+  [['au'], ['yr'], ['ge'], ['s', 1], ['e', 1], ['eps', 1], ['p', 1], ['pages', 1]].forEach(([k, n]) => { const v = g('me-' + k); if (v !== undefined) o[k] = n ? +v || 0 : v; });
+  document.querySelectorAll('#me-dyn [id^=mx-]').forEach(e => { if (e.value.trim()) o.x[e.id.slice(3)] = e.value.trim(); });
+  return o;
+}
+function mediaDup() {
+  mForce = false; const box = $('#me-dup'); if (!box) return; const o = mediaDraft(), l = findDups(o.t, o.k, o.au || '', $('#mef').dataset.id);
+  box.innerHTML = l.length ? `<div class="card sm" style="display:flex;flex-direction:column;gap:8px;padding:12px">${l.map(({ m, kind }) => `<div class="row sp"><span>${kind === 'same' ? 'Esiste già' : kind === 'similar' ? 'Molto simile' : 'C\'è anche come ' + CAT[m.k].l.toLowerCase()}: <b style="font-weight:600">${esc(m.t)}</b> <span class="mut">· ${stLabel(m)}</span></span>${kind === 'other' ? `<button type="button" class="chip" style="flex:none" data-a="mlink" data-id="${m.id}">Collega</button>` : `<button type="button" class="chip" style="flex:none" data-a="medit" data-id="${m.id}">Apri</button>`}</div>`).join('')}</div>` : '';
+}
+function saveMedia(id) {
+  const o = mediaDraft(); if (!o.t) return;
+  if (!mForce && findDups(o.t, o.k, o.au || '', id).some(d => d.kind === 'same')) { mForce = true; toast('È già in archivio. Tocca di nuovo Salva solo se è un\'altra opera'); return; }
+  let m = S.media.find(x => x.id === id); if (!m) { m = { id: uid(), s: 1, e: 0, eps: 0, p: 0, pages: 0 }; S.media.unshift(m); if (o.st === 'fine' && !o.fin) o.fin = today(); } else if (o.st === 'fine' && m.st !== 'fine' && !o.fin) o.fin = today();
+  Object.assign(m, o, { up: Date.now() });
+  if (mLink && m.u) { const x = S.media.find(y => y.id === mLink); if (x && !x.u) x.u = m.u; }
+  save(); backArchivio(); toast('Salvato');
+}
+function backArchivio() { arTab = 'media'; openArchivio(); $('#sheet').scrollTop = arScroll; }
+async function mediaInfo() {
+  if (!SAMPLE || !$('#mef')) return;
+  const o = mediaDraft(), c = CAT[o.k]; if (!o.t) { toast('Scrivi prima il titolo'); return; }
   toast('Claude cerca le informazioni…');
+  const want = [['me-au', 'au', c.au], ['me-yr', 'yr', c.yr], ['me-ge', 'ge', 'genere'], ['me-eps', 'eps', 'episodi della stagione ' + (o.s || 1)], ['me-pages', 'pages', 'numero di pagine']].concat(c.f.filter(([k]) => !['hours', 'completion', 'with'].includes(k)).map(([k, l]) => ['mx-' + k, k, l])).filter(([id]) => { const e = $('#' + id); return e && !e.value.trim(); });
+  if (!want.length) { toast('I dati ci sono già tutti'); return; }
   try {
-    const r = await SAMPLE.json(`Dammi informazioni essenziali su ${m.k === 'serie' ? 'la serie TV' : m.k === 'film' ? 'il film' : 'il libro'} «${m.t}». Rispondi SOLO con JSON {"info":"anno · ${m.k === 'libro' ? 'autore' : m.k === 'film' ? 'regista' : 'piattaforma'} · genere, in italiano, breve","eps":${m.k === 'serie' ? 'numero di episodi della stagione ' + (m.s || 1) + ' o null' : 'null'},"pages":${m.k === 'libro' ? 'numero di pagine circa o null' : 'null'}}`, { webSearch: true });
-    if (r && typeof r.info === 'string') m.info = r.info.slice(0, 120);
-    if (r && +r.eps > 0) m.eps = +r.eps; if (r && +r.pages > 0) m.pages = +r.pages;
-    save(); if (sheetKind === 'archivio') openArchivio();
+    const r = await SAMPLE.json(`Cerca i dati di quest'opera: ${c.l.toLowerCase()} «${o.t}»${o.au ? ' di ' + o.au : ''}${o.yr ? ' (' + o.yr + ')' : ''}. Rispondi SOLO con un oggetto JSON con queste chiavi, valori brevi in italiano, null se non sei sicuro: ${want.map(([, k, l]) => `"${k}" (${l})`).join(', ')}.`, { webSearch: true });
+    let n = 0; want.forEach(([id, k]) => { const e = $('#' + id); if (e && !e.value.trim() && r && r[k] != null && typeof r[k] !== 'object') { const v = String(r[k]).slice(0, 120); if (e.type === 'number' && !(+v > 0)) return; e.value = v; n++; } });
+    toast(n ? 'Dati trovati: controlla e salva' : 'Nessun dato sicuro trovato');
   } catch (e) { toast('Non ci sono riuscito, riprova'); }
 }
 
 function planMedia(m, d, h) {
   S.events = S.events.filter(e => e.media !== m.id);
-  const [hh, mi] = h.split(':').map(Number); const dur = m.k === 'film' ? 120 : m.k === 'libro' ? 30 : 50; const end = new Date(2000, 0, 1, hh, mi + dur);
-  const what = m.k === 'serie' ? ' · ep. ' + ((m.e || 0) + 1) : '';
-  S.events.push({ id: uid(), t: (m.k === 'libro' ? 'Leggere: ' : 'Guardare: ') + m.t + what, d, s: h, e: pad(Math.min(23, end.getHours())) + ':' + pad(end.getMinutes()), m: 'p', media: m.id });
+  const [hh, mi] = h.split(':').map(Number); const dur = CAT[m.k].min; const end = new Date(2000, 0, 1, hh, mi + dur);
+  const what = isSer(m) ? ' · ep. ' + ((m.e || 0) + 1) : '';
+  S.events.push({ id: uid(), t: CAT[m.k].v + m.t + what, d, s: h, e: pad(Math.min(23, end.getHours())) + ':' + pad(end.getMinutes()), m: 'p', media: m.id });
   m.plan = { d, h }; save();
 }
 function openPlan(id) {
@@ -647,7 +784,7 @@ function openPlan(id) {
 }
 async function findReleases() {
   if (!SAMPLE) { toast('Qui Claude non è disponibile'); return; }
-  const ser = S.media.filter(m => m.k === 'serie' && m.st !== 'fine' || (m.k === 'serie' && m.st === 'fine'));
+  const ser = S.media.filter(m => isSer(m) && (m.st === 'corso' || m.fin || m.e)).sort((a, b) => MST.indexOf(a.st) % 2 < MST.indexOf(b.st) % 2 ? 1 : -1).slice(0, 25);
   if (!ser.length) { toast('Nessuna serie da controllare'); return; }
   toast('Claude cerca le prossime uscite…');
   try {
@@ -795,8 +932,20 @@ function planPack(p) {
   T('attivita', z.attivita, v => S.tasks.some(k => k.t.toLowerCase() === v.t.toLowerCase() && (k.d || '') === v.d), x => { const t = pk.s(x.titolo); return t && { id: uid(), t, d: pk.d(x.data), h: pk.h(x.ora), p: Math.min(4, Math.max(1, +x.priorita || 4)), prj: pk.s(x.progetto).replace(/^#/, '') || 'Inbox', m: x.modalita === 'l' || /lavor/i.test(x.modalita || '') ? 'l' : 'p', done: !!x.fatta, rec: pk.s(x.ripete) }; });
   T('eventi', z.eventi, v => S.events.some(e => e.t.toLowerCase() === v.t.toLowerCase() && e.d === v.d && e.s === v.s), x => { const t = pk.s(x.titolo), d = pk.d(x.data), s = pk.h(x.inizio) || '09:00'; if (!t || !d) return null; let e = pk.h(x.fine); if (!e || e <= s) { const [a, b] = s.split(':').map(Number); e = pad(Math.min(23, a + 1)) + ':' + pad(b); } return { id: uid(), t, d, s, e, m: x.modalita === 'l' || /lavor/i.test(x.modalita || '') ? 'l' : 'p' }; });
   T('note', z.note, v => S.notes.some(n => n.t.toLowerCase() === v.t.toLowerCase() && n.b === v.b), x => { const t = pk.s(x.titolo), b = pk.s(x.testo); return (t || b) && { id: uid(), t: t || b.split('\n')[0].slice(0, 60), b, tags: (Array.isArray(x.tag) ? x.tag : []).map(pk.s).filter(Boolean), m: x.modalita === 'l' ? 'l' : 'p', u: Date.now() }; });
-  out.add.media = 0; out.dup.media = 0; out.data.media = [];
-  (Array.isArray(z.media) ? z.media : []).forEach(x => { const t = pk.s(x.titolo); if (!t) return; const k = ['serie', 'film', 'libro'].includes(x.tipo) ? x.tipo : 'film'; const m = { k, t, st: ['corso', 'todo', 'fine'].includes(x.stato) ? x.stato : 'fine', s: +x.stagione || 1, e: +x.episodio || 0, eps: +x.episodi || 0, p: +x.pagina || 0, pages: +x.pagine || 0, r: Math.min(5, +x.voto || 0), fin: pk.d(x.finito), info: pk.s(x.info) }; if (m.st === 'fine' && !m.fin) m.fin = today(); const ex = S.media.find(o => o.k === k && o.t.toLowerCase() === t.toLowerCase()); if (ex) out.dup.media++; else out.add.media++; out.data.media.push(m); });
+  out.add.media = 0; out.dup.media = 0; out.data.media = []; out.add.proposte = 0; out.dup.proposte = 0; out.data.props = [];
+  const ix = new Map(), key = m => m.k + '|' + norm(m.t), hit = m => (ix.get(key(m)) || []).find(o => sameAuthor(o.au, m.au)), put = m => { const k = key(m); ix.has(k) ? ix.get(k).push(m) : ix.set(k, [m]); };
+  S.media.forEach(put);
+  const mk = x => {
+    const t = pk.s(x.titolo); if (!t) return null; const tp = pk.s(x.tipo).toLowerCase(), m = { k: CAT[tp] ? tp : 'film', t };
+    const f = { s: +x.stagione, e: +x.episodio, eps: +x.episodi, p: +x.pagina, pages: +x.pagine, r: Math.min(5, Math.max(0, Math.round(+x.voto || 0))), fin: pk.d(x.finito), info: pk.s(x.info), u: pk.s(x.universo), au: pk.s(x.autore), yr: pk.s(x.anno), ge: pk.s(x.genere), rec: pk.s(x.consigliato), note: pk.s(x.note), orig: pk.s(x.originale), src: pk.s(x.liste), era: pk.s(x.epoca), own: !!x.posseduto, star: !!x.essenziale };
+    Object.keys(f).forEach(k => { if (f[k]) m[k] = f[k]; });
+    if (x.campi && typeof x.campi === 'object') { m.x = {}; CAT[m.k].f.forEach(([k]) => { const v = pk.s(x.campi[k]); if (v) m.x[k] = v; }); }
+    return m;
+  };
+  /* «media» aggiorna le voci esistenti, «archivio» le completa soltanto */
+  [['media', false], ['archivio', true]].forEach(([sec, fill]) => (Array.isArray(z[sec]) ? z[sec] : []).forEach(x => { const m = mk(x); if (!m) return; m.st = MST.includes(x.stato) ? x.stato : 'fine'; const ex = hit(m); if (ex) out.dup.media++; else { out.add.media++; m.id = uid(); put(m); } out.data.media.push({ m, ex, fill }); }));
+  const px = new Set(S.props.map(key).concat(S.propsNo || []));
+  (Array.isArray(z.proposte) ? z.proposte : []).forEach(x => { const m = mk(x); if (!m) return; if (hit(m) || px.has(key(m))) { out.dup.proposte++; return; } px.add(key(m)); m.id = uid(); out.add.proposte++; out.data.props.push(m); });
   T('documenti', z.documenti, v => S.docs.some(d => d.t.toLowerCase() === v.t.toLowerCase()), x => { const t = pk.s(x.titolo); return t && { id: uid(), t, link: pk.s(x.collegato), exp: pk.d(x.scadenza), type: '', d: today() }; });
   const cl = ['spese', 'contatti', 'corpo'];
   cl.forEach(k => { const l = Array.isArray(z[k]) ? z[k] : []; out.add[k] = l.length; out.dup[k] = 0; });
@@ -804,14 +953,14 @@ function planPack(p) {
   out.classic = { spese: z.spese || [], contatti: z.contatti || [], corpo: z.corpo || [], palestra: out.add.palestra ? z.palestra : null };
   return out;
 }
-const PK_L = { attivita: 'attività', eventi: 'eventi', note: 'note', media: 'visti e letti', documenti: 'documenti', spese: 'spese', contatti: 'contatti', corpo: 'misure del corpo', palestra: 'scheda palestra' };
+const PK_L = { attivita: 'attività', eventi: 'eventi', note: 'note', media: 'archivio', proposte: 'titoli da spuntare', documenti: 'documenti', spese: 'spese', contatti: 'contatti', corpo: 'misure del corpo', palestra: 'scheda palestra' };
 function openImport(text, name) {
   let p; try { p = readPack(text); } catch (e) { toast('Non riesco a leggere il file: è un pacchetto di Jarvis?'); return; }
   if (p.backup) { packPending = { backup: p.backup }; openSheet(`${sheetHead('Ripristina backup')}<p class="sm">Questo file è un backup completo${p.backup.data ? ' del ' + esc(relDay(p.backup.data)) : ''}. Ripristinarlo <b>sostituisce</b> tutti i dati di adesso.</p><div class="grid2"><button class="btn ghost" data-a="close">Annulla</button><button class="btn" data-a="pkrestore">Ripristina</button></div>`, 'import'); return; }
   const pl = planPack(p); packPending = { p, pl };
   const rows = Object.keys(PK_L).filter(k => (pl.add[k] || 0) + (pl.dup[k] || 0) > 0);
   openSheet(`${sheetHead('Importa')}<p class="sm mut" style="margin:0">${esc(name || 'Pacchetto')}${p.nota ? ' · ' + esc(String(p.nota).slice(0, 140)) : ''}</p>
-  <div>${rows.map(k => `<div class="task"><span style="flex:1">${PK_L[k]}</span><span class="sm"><b>${pl.add[k]}</b> ${k === 'media' ? 'nuovi' : 'da aggiungere'}${pl.dup[k] ? ` <span class="mut">· ${pl.dup[k]} ${k === 'media' ? 'aggiornati' : 'già presenti, saltati'}</span>` : ''}</span></div>`).join('') || '<p class="mut">Il pacchetto è vuoto.</p>'}</div>
+  <div>${rows.map(k => `<div class="task"><span style="flex:1">${PK_L[k]}</span><span class="sm"><b>${pl.add[k]}</b> ${k === 'media' ? 'nuovi' : 'da aggiungere'}${pl.dup[k] ? ` <span class="mut">· ${pl.dup[k]} ${k === 'media' ? 'già presenti, completati' : 'già presenti, saltati'}</span>` : ''}</span></div>`).join('') || '<p class="mut">Il pacchetto è vuoto.</p>'}</div>
   ${pl.add.palestra ? `<p class="xs mut" style="margin:0">La scheda «${esc(pk.s(p.sezioni.palestra.scheda.nome) || 'Nuova scheda')}» ${p.sezioni.palestra.scheda.attiva === false ? 'verrà aggiunta' : 'diventerà quella attiva'}. Se ne esiste una con lo stesso nome viene sostituita.</p>` : ''}
   ${pl.add.spese ? '<p class="xs mut" style="margin:0">Le spese arrivano in Finanze come «da confermare», tranne quelle con categoria riconosciuta.</p>' : ''}
   ${rows.length ? '<div class="grid2"><button class="btn ghost" data-a="close">Annulla</button><button class="btn acc" data-a="pkgo">Importa</button></div>' : ''}`, 'import');
@@ -819,7 +968,8 @@ function openImport(text, name) {
 function applyPack() {
   const { pl } = packPending || {}; if (!pl) return;
   S.tasks.push(...pl.data.attivita); S.events.push(...pl.data.eventi); S.notes.unshift(...pl.data.note); S.docs.push(...pl.data.documenti);
-  pl.data.media.forEach(m => { const ex = S.media.find(o => o.k === m.k && o.t.toLowerCase() === m.t.toLowerCase()); if (ex) { Object.keys(m).forEach(k => { if (m[k] !== '' && m[k] !== 0 && m[k] != null) ex[k] = m[k]; }); } else S.media.unshift(Object.assign({ id: uid() }, m)); });
+  const fresh = []; pl.data.media.forEach(({ m, ex, fill }) => { if (!ex) fresh.push(Object.assign({ s: 1, e: 0, eps: 0, p: 0, pages: 0, r: 0 }, m)); else { const o = S.media.find(y => y.id === ex.id) || fresh.find(y => y.id === ex.id); if (!o) return; if (fill) fillMedia(o, m); else { const { x, ...r } = m; Object.assign(o, r, { id: o.id }); if (x) o.x = Object.assign(o.x || {}, x); } } });
+  S.media.unshift(...fresh); S.props.push(...pl.data.props);
   const c = pl.classic; if (c.spese.length || c.contatti.length || c.corpo.length || c.palestra) { try { const q = JSON.parse(localStorage.getItem('jarvis-bridge-pack') || '[]'); q.push(c); localStorage.setItem('jarvis-bridge-pack', JSON.stringify(q)); } catch (e) {} }
   save(); packPending = null; closeSheet(); render();
   toast('Importato' + (c.spese.length || c.contatti.length || c.corpo.length || c.palestra ? '. Palestra, Finanze e Contatti si aggiornano quando li apri.' : ''));
@@ -859,6 +1009,9 @@ function saveNote() {
 }
 
 /* ---------- events ---------- */
+const drawMedia = () => { const x = $('#mbody'); if (x) x.innerHTML = mediaBody(); };
+/* azioni che cancellano: serve un secondo tocco */
+function armed(b, msg) { if (b.dataset.arm) return true; const t = b.textContent; b.dataset.arm = '1'; b.textContent = msg; setTimeout(() => { delete b.dataset.arm; b.textContent = t; }, 3500); return false; }
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-a]'); if (!b) return;
   const a = b.dataset.a, v = b.dataset.v, id = b.dataset.id;
@@ -877,16 +1030,28 @@ document.addEventListener('click', e => {
     case 'temode': b.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); break;
     case 'openarch': arTab = v; openArchivio(); break;
     case 'artab': arTab = v; openArchivio(); break;
-    case 'mkind': mKind = v; openArchivio(); break;
-    case 'mst': mSt = v; openArchivio(); break;
+    case 'mkind': mKind = v; mMax = 60; drawMedia(); break;
+    case 'mst': mSt = v; mMax = 60; drawMedia(); break;
+    case 'mview': mView = v; mMax = 60; b.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); drawMedia(); break;
+    case 'muni': mUni = v; mView = 'voci'; mKind = ''; mQ = ''; mMax = 60; if (v && !S.media.some(m => m.u === v && m.st === mSt)) mSt = S.media.some(m => m.u === v && m.st === 'todo') ? 'todo' : 'fine'; openArchivio(); break;
+    case 'mstar': mStar = !mStar; mMax = 60; drawMedia(); break;
+    case 'mmore': mMax += 60; drawMedia(); break;
+    case 'mnew': openMedia(''); break;
+    case 'medit': openMedia(id); break;
+    case 'mback': backArchivio(); break;
+    case 'mest': b.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); break;
+    case 'mlink': { const m = S.media.find(x => x.id === id); $('#me-u').value = m.u || m.t; mLink = m.id; toast('Universo: ' + (m.u || m.t)); break; }
+    case 'mprop': { const m = S.props.find(x => x.id === id); if (!m) break; S.props = S.props.filter(x => x !== m); if (v) S.media.unshift(Object.assign({ s: 1, e: 0, eps: 0, p: 0, pages: 0, r: 0 }, m, { st: v, up: Date.now() })); else (S.propsNo = S.propsNo || []).push(m.k + '|' + norm(m.t)); save(); drawMedia(); break; }
+    case 'mmerge': { const x = S.media.find(m => m.id === id), y2 = S.media.find(m => m.id === v); if (x && y2) { mergeMedia(x, y2); save(); toast('Unite'); } drawMedia(); break; }
+    case 'mnodup': { const m = S.media.find(x => x.id === id); if (m) { (m.nd = m.nd || []).push(v); save(); } drawMedia(); break; }
     case 'mep': { const m = S.media.find(x => x.id === id); m.e = (m.e || 0) + 1; if (m.st === 'todo') m.st = 'corso'; if (m.eps && m.e >= m.eps) toast('Stagione finita! «Stagione dopo» o «Finito»'); save(); openArchivio(); break; }
-    case 'mseas': { const m = S.media.find(x => x.id === id); m.s = (m.s || 1) + 1; m.e = 0; m.eps = 0; delete m.info; save(); openArchivio(); break; }
+    case 'mseas': { const m = S.media.find(x => x.id === id); m.s = (m.s || 1) + 1; m.e = 0; m.eps = 0; save(); openArchivio(); break; }
     case 'mpg': { const m = S.media.find(x => x.id === id); m.p = (m.p || 0) + 20; if (m.st === 'todo') m.st = 'corso'; if (m.pages && m.p >= m.pages) { mediaFinish(m); toast('Libro finito!'); } save(); openArchivio(); break; }
     case 'mstart': { const m = S.media.find(x => x.id === id); m.st = 'corso'; save(); openArchivio(); break; }
-    case 'mfin': { const m = S.media.find(x => x.id === id); mediaFinish(m); save(); toast('Finito: lo trovi in «Finiti», dagli un voto'); openArchivio(); break; }
-    case 'mrate': { const m = S.media.find(x => x.id === id); m.r = +v; save(); openArchivio(); break; }
-    case 'mdel': S.media = S.media.filter(x => x.id !== id); save(); openArchivio(); break;
-    case 'minfo': mediaInfo(S.media.find(x => x.id === id)); break;
+    case 'mfin': { const m = S.media.find(x => x.id === id); mediaFinish(m); save(); toast(stLabel(m) + ': toccalo tra i finiti per dargli un voto'); openArchivio(); break; }
+    case 'mrate': { const w = $('#me-r'), n = +w.dataset.v === +v ? 0 : +v; w.dataset.v = n; w.querySelectorAll('button').forEach(x => x.style.color = +x.dataset.v <= n ? 'var(--hot)' : 'var(--line)'); break; }
+    case 'mdel': if (!armed(b, 'Tocca ancora per eliminare')) break; S.media = S.media.filter(x => x.id !== id); S.events = S.events.filter(x => x.media !== id); save(); backArchivio(); toast('Eliminato'); break;
+    case 'minfo': mediaInfo(); break;
     case 'mplan': openPlan(id); break;
     case 'planday': openPlanDay(); break;
     case 'pltog': plan[+v].on = !plan[+v].on; openPlanDay(false); break;
@@ -933,13 +1098,13 @@ document.addEventListener('click', e => {
     case 'qa-hab': if (NATIVE) { location.href = 'classic.html#go=benessere|abitudini'; break; } S.habits[today()] = Math.min(4, (S.habits[today()] || 0) + 1); save(); toast('Abitudine segnata: ' + S.habits[today()] + '/4'); openSpazi(); break;
     case 'space': if (v === 'Focus') { closeSheet(); S.tab = 'focus'; save(); render(); window.scrollTo(0, 0); break; }
       if (CLASSIC[v]) { saveNote(); location.href = 'classic.html#' + CLASSIC[v]; break; } ({ 'Revisione': () => { rvStep = 0; openReview(); }, 'Archivio': openArchivio, 'Novità': openNovita, Finanze: openFinanze, Diario: openDiario, Impostazioni: openImpost, Progetti: () => { closeSheet(); S.tab = 'att'; S.taskView = 'progetti'; render(); } }[v] || (() => toast(v + ': c\'è già nel Jarvis attuale, qui non è nella prova')))(); break;
-    case 'clearsample': S = Object.assign(seed(), { tasks: [], events: [], notes: [], expenses: [], diary: [], habits: {}, sessions: [], news: [], media: [], docs: [], spaces: [] }); save(); closeSheet(); render(); toast('Dati di esempio tolti'); break;
+    case 'clearsample': if (!armed(b, 'Cancella tutto, archivio compreso? Tocca ancora')) break; S = Object.assign(seed(), { tasks: [], events: [], notes: [], expenses: [], diary: [], habits: {}, sessions: [], news: [], media: [], docs: [], spaces: [] }); save(); closeSheet(); render(); toast('Dati di esempio tolti'); break;
     case 'bkup': { const all = { jarvis: 3, data: today(), nuovo: S, classico: (() => { try { return JSON.parse(localStorage.getItem('jarvis-v1') || 'null'); } catch (e) { return null; } })() }; S.lastBackup = today(); save(); if (NATIVE) post({ type: 'share', name: 'jarvis-backup-' + today() + '.json', text: JSON.stringify(all) }).catch(() => toast('Backup non riuscito')); else toast('Il backup si crea nell\'app'); break; }
     case 'pkpaste': { const t = $('#pktxt').value.trim(); if (t) openImport(t, 'Testo incollato'); break; }
     case 'pkgo': applyPack(); break;
     case 'pkrestore': { const b = packPending && packPending.backup; if (b) { if (b.nuovo) S = b.nuovo; if (b.classico) localStorage.setItem('jarvis-v1', JSON.stringify(b.classico)); save(); packPending = null; closeSheet(); render(); toast('Backup ripristinato'); } break; }
     case 'classic': location.href = 'classic.html#hub=rapido'; break;
-    case 'resetall': S = seed(); save(); closeSheet(); render(); toast('Dati di esempio rimessi'); break;
+    case 'resetall': if (!armed(b, 'Sostituisce tutti i tuoi dati. Tocca ancora')) break; S = seed(); save(); closeSheet(); render(); toast('Dati di esempio rimessi'); break;
     case 'newnote': { const n = { id: uid(), t: '', tags: [], m: S.mode, u: Date.now(), b: '' }; S.notes.unshift(n); save(); openNoteEd(n.id); break; }
     case 'opennote': saveNote(); openNoteEd(id); break;
     case 'opennote-t': { saveNote(); let n = S.notes.find(x => x.t.toLowerCase() === v.toLowerCase()); if (!n) { n = { id: uid(), t: v, tags: [], m: S.mode, u: Date.now(), b: '' }; S.notes.unshift(n); save(); } openNoteEd(n.id); break; }
@@ -972,7 +1137,7 @@ document.addEventListener('submit', e => {
   else if (f.id === 'plf') { const m = S.media.find(x => x.id === f.dataset.id); if (!m) return; planMedia(m, $('#pl-d').value || today(), $('#pl-h').value || '21:00'); arTab = 'media'; openArchivio(); render(); toast('In calendario'); }
   else if (f.id === 'rvf') { S.reviews = S.reviews || {}; S.reviews[reviewTarget()] = { goals: [0, 1, 2].map(i => $('#rvg' + i).value.trim()), done: true }; save(); closeSheet(); render(); toast('Revisione fatta. Buona settimana!'); }
   else if (f.id === 'npf') { const v = $('#npn').value.trim().replace(/^#/, ''); if (v && !S.projects.includes(v)) { S.projects.push(v); S.projArch = S.projArch.filter(x => x !== v); save(); render(); toast('Progetto creato'); } }
-  else if (f.id === 'mf') { const t = $('#mt').value.trim(); if (!t) return; const k = $('#mk').value; const m = { id: uid(), k, t: cap(t), st: mSt, s: 1, e: 0, eps: 0, p: 0, pages: 0, r: 0 }; if (mSt === 'fine') m.fin = today(); S.media.unshift(m); save(); openArchivio(); if (SAMPLE) mediaInfo(m); }
+  else if (f.id === 'mef') saveMedia(f.dataset.id);
   else if (f.id === 'spf') { const x = curSpace(); const v = $('#spi').value.trim(); if (x && v) { x.items.push({ id: uid(), t: v, done: false }); save(); openSpace(x.id); } }
   else if (f.id === 'docf') { const file = $('#docfile').files[0]; const t = $('#doct').value.trim() || (file ? file.name.replace(/\.[^.]+$/, '') : ''); if (!t) { toast('Dai un nome al documento'); return; } if (file && file.size > 15e6) { toast('File troppo grande per la prova (max 15 MB)'); return; } const d = { id: uid(), t, link: $('#docl').value.trim(), exp: $('#doce').value, type: file ? file.type : '', d: today() }; S.docs.push(d); if (file) putBlob(d.id, file); save(); openArchivio(); render(); toast('Documento salvato'); }
 });
@@ -980,12 +1145,18 @@ document.addEventListener('input', e => {
   const id = e.target.id;
   if (id === 'vin') vPreview();
   else if (id === 'cin') updLink();
+  else if (id === 'mq') { mQ = e.target.value; mMax = 60; drawMedia(); }
+  else if (id === 'me-t' || id === 'me-au') mediaDup();
   else if (id === 'nq') { S.noteQ = e.target.value; const l = $('#nlistv'); if (l) l.innerHTML = noteList(); }
   else if (id === 'qai') { const p = $('#qap'); const v = e.target.value.trim(); p.innerHTML = v ? describe(Object.assign(parse(v), { type: 'task' })) : ''; }
   else if (['nt', 'ntag', 'nb'].includes(id)) saveNote();
   else if (id === 'sp-t') { const x = curSpace(); if (x) { x.t = e.target.value.trim() || 'Spazio'; save(); } }
 });
-document.addEventListener('change', e => { if (e.target.id === 'pkin') { const f = e.target.files[0]; if (f) f.text().then(t => openImport(t, f.name)); return; }
+document.addEventListener('change', e => {
+  if (e.target.id === 'msort') { mSort = e.target.value; drawMedia(); return; }
+  if (e.target.id === 'mera') { mEra = e.target.value; mMax = 60; drawMedia(); return; }
+  if (e.target.id === 'me-k') { $('#me-dyn').innerHTML = mediaFields(Object.assign({}, S.media.find(x => x.id === $('#mef').dataset.id), mediaDraft())); mediaDup(); return; }
+  if (e.target.id === 'pkin') { const f = e.target.files[0]; if (f) f.text().then(t => openImport(t, f.name)); return; }
   if (e.target.id === 'bkin') { const f = e.target.files[0]; if (!f) return; f.text().then(t => { const b = JSON.parse(t); if (b.nuovo) { S = b.nuovo; save(); } if (b.classico) localStorage.setItem('jarvis-v1', JSON.stringify(b.classico)); if (!b.nuovo && !b.classico && b.tasks) localStorage.setItem('jarvis-v1', t); closeSheet(); render(); toast('Dati ripristinati'); }).catch(() => toast('File di backup non valido')); return; }
   if (e.target.id === 'docfile') { const f = e.target.files[0]; if (f) { $('#docfn').textContent = f.name; const t = $('#doct'); if (!t.value) t.value = f.name.replace(/\.[^.]+$/, ''); } } });
 $('#scrim').addEventListener('click', () => { saveNote(); closeSheet(); render(); });
