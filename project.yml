@@ -5,8 +5,8 @@ options:
     iOS: "17.0"
 settings:
   base:
-    MARKETING_VERSION: "7.8"
-    CURRENT_PROJECT_VERSION: "7"
+    MARKETING_VERSION: "7.9"
+    CURRENT_PROJECT_VERSION: "8"
     SWIFT_VERSION: "5.0"
     TARGETED_DEVICE_FAMILY: "1"
 targets:
@@ -50,7 +50,34 @@ targets:
           - UIInterfaceOrientationPortrait
     entitlements:
       path: Support/Jarvis.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.filippopiovosi.jarvis
+    dependencies:
+      - target: JarvisWidget
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.filippopiovosi.jarvis
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+  JarvisWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widget
+      - path: Shared
+    info:
+      path: Support/Widget-Info.plist
+      properties:
+        CFBundleDisplayName: Jarvis
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: Support/JarvisWidget.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.filippopiovosi.jarvis
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.filippopiovosi.jarvis.widget

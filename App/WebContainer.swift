@@ -1,6 +1,7 @@
 import SwiftUI
 import WebKit
 import UserNotifications
+import WidgetKit
 
 /// Mostra l'interfaccia HTML di Jarvis (cartella web/) e le dà accesso alle funzioni native.
 struct WebContainer: UIViewRepresentable {
@@ -182,6 +183,14 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDeleg
 
         case "payq":
             replyHandler(["items": PayQueue.drain()], nil)
+
+        case "widget":
+            WidgetStore.save(json: (body["data"] as? String) ?? "{}")
+            WidgetCenter.shared.reloadAllTimelines()
+            replyHandler(["ok": AppGroup.isAvailable], nil)
+
+        case "wdone":
+            replyHandler(["ids": WidgetStore.drain()], nil)
 
         case "health":
             JarvisHealth.handle(body, reply: replyHandler)

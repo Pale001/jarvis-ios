@@ -38,6 +38,7 @@ jobs:
         run: |
           APP="build/Release-iphoneos/Jarvis.app"
           mkdir -p Payload
+          codesign -f -s - --entitlements Support/JarvisWidget.entitlements "$APP/PlugIns/JarvisWidget.appex"
           ipa() {
             codesign -f -s - --entitlements "$1" "$APP"
             rm -rf Payload/Jarvis.app && cp -R "$APP" Payload/
