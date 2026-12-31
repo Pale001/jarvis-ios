@@ -19,6 +19,6 @@ Con un Apple ID gratuito l'app scade dopo 7 giorni: ripeti i passi 2 e 3.
 
 ## Compilare
 
-Ogni modifica a `main` avvia **Actions → Build IPA**. Alla fine, in fondo alla pagina dell'esecuzione, c'è **Jarvis-ipa** con i due file.
+Ogni modifica a `main` avvia **Actions → Build IPA**. Alla fine i due file sono nella pagina **Releases**.
 
 `web/index.html` è generato: non va modificato a mano.
