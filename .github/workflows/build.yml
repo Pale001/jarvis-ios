@@ -21,6 +21,9 @@ jobs:
           sudo xcode-select -s "$XC"
           xcodebuild -version
 
+      - name: Anteprima
+        run: swiftc -o ap anteprima/main.swift Widget/Viste.swift Shared/WidgetData.swift Shared/AppGroup.swift && ./ap
+
       - name: Installa XcodeGen
         run: brew install xcodegen
 
