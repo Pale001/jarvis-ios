@@ -167,6 +167,25 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDeleg
                 }
             }
 
+        case "fetch":
+            JarvisFetch.get(body, reply: replyHandler)
+
+        case "awake":
+            UIApplication.shared.isIdleTimerDisabled = (body["on"] as? Bool) ?? false
+            replyHandler(["ok": true], nil)
+
+        case "ocr":
+            JarvisOCR.read(body, reply: replyHandler)
+
+        case "barcode":
+            JarvisBarcode.shared.scan(from: topViewController(), reply: replyHandler)
+
+        case "payq":
+            replyHandler(["items": PayQueue.drain()], nil)
+
+        case "health":
+            JarvisHealth.handle(body, reply: replyHandler)
+
         default:
             replyHandler(nil, "Tipo sconosciuto: \(type)")
         }
