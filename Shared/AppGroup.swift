@@ -49,24 +49,3 @@ enum AppGroup {
         FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id) != nil
     }
 }
-
-struct WidgetMessage: Codable {
-    var text: String
-    var date: Date
-}
-
-enum SharedStore {
-    private static let key = "widgetMessage"
-
-    static func save(_ message: WidgetMessage) {
-        guard let defaults = AppGroup.defaults,
-              let data = try? JSONEncoder().encode(message) else { return }
-        defaults.set(data, forKey: key)
-    }
-
-    static func load() -> WidgetMessage? {
-        guard let defaults = AppGroup.defaults,
-              let data = defaults.data(forKey: key) else { return nil }
-        return try? JSONDecoder().decode(WidgetMessage.self, from: data)
-    }
-}

@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: macos-26-intel   # i Mac arm64 gratuiti sono spesso tutti occupati
     steps:
       - uses: actions/checkout@v4
 
@@ -22,7 +22,9 @@ jobs:
           xcodebuild -version
 
       - name: Installa XcodeGen
-        run: brew install xcodegen
+        run: |
+          curl -sSfL -o xg.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          unzip -q xg.zip -d xg && echo "$PWD/xg/xcodegen/bin" >> "$GITHUB_PATH"
 
       - name: Genera il progetto Xcode
         run: xcodegen generate
@@ -38,6 +40,7 @@ jobs:
         run: |
           APP="build/Release-iphoneos/Jarvis.app"
           mkdir -p Payload
+          codesign -f -s - --entitlements Support/JarvisWidget.entitlements "$APP/PlugIns/JarvisWidget.appex"
           ipa() {
             codesign -f -s - --entitlements "$1" "$APP"
             rm -rf Payload/Jarvis.app && cp -R "$APP" Payload/
