@@ -47,7 +47,8 @@ struct OggiProvider: TimelineProvider {
             titolo: Self.format("EEEE d MMMM", date).capitalizzata,
             tasks: (data?.tasks ?? []).filter { $0.d <= today },
             events: (data?.events ?? []).filter { $0.d == today && ($0.e.isEmpty || $0.e > now) },
-            fatte: Set(WidgetStore.done), oggi: today, collegato: data != nil))
+            fatte: Set(WidgetStore.done), oggi: today,
+            avviso: data != nil ? "" : AppGroup.isAvailable ? "Apri Jarvis una volta per vedere qui le attività." : "Qui le attività non si possono leggere. Le icone funzionano."))
     }
 
     private var esempio: OggiEntry {
@@ -56,7 +57,7 @@ struct OggiProvider: TimelineProvider {
             titolo: "Oggi",
             tasks: [.init(id: "1", t: "Chiamare Pepper", d: t, h: "10:00", p: 1), .init(id: "2", t: "Preparare la presentazione", d: t, h: "", p: 2),
                     .init(id: "3", t: "Leggere 20 pagine", d: t, h: "", p: 4)],
-            events: [.init(id: "4", t: "Pranzo con Rhodey", d: t, s: "13:00", e: "14:00")], fatte: ["3"], oggi: t, collegato: true))
+            events: [.init(id: "4", t: "Pranzo con Rhodey", d: t, s: "13:00", e: "14:00")], fatte: ["3"], oggi: t))
     }
 
     private static func format(_ f: String, _ date: Date) -> String {

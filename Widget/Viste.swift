@@ -39,7 +39,7 @@ struct Giorno {
     var events: [WidgetData.Impegno]
     var fatte: Set<String>
     var oggi: String
-    var collegato: Bool
+    var avviso = ""      // se il widget non può leggere le attività
 }
 
 struct OggiView<Spunta: View>: View {
@@ -64,7 +64,7 @@ struct OggiView<Spunta: View>: View {
                     GridRow { tasto(.task); tasto(.nota) }
                     GridRow { tasto(.out); tasto(.voce) }
                 }
-                .frame(width: 124)
+                .frame(width: 104)
             }
         }
     }
@@ -80,8 +80,8 @@ struct OggiView<Spunta: View>: View {
                     if altre > 0 { Text("+\(altre)").font(.system(size: 12)).foregroundStyle(.secondary) }
                 }
             }
-            if !giorno.collegato {
-                Text("Apri Jarvis una volta per vedere qui le attività.").font(.system(size: 13)).foregroundStyle(.secondary)
+            if !giorno.avviso.isEmpty {
+                Text(giorno.avviso).font(.system(size: 13)).foregroundStyle(.secondary)
             } else if giorno.tasks.isEmpty && (!grande || giorno.events.isEmpty) {
                 if let e = giorno.events.first { riga(e) }
                 Text("Nessuna attività per oggi.").font(.system(size: 13)).foregroundStyle(.secondary)
@@ -112,7 +112,8 @@ struct OggiView<Spunta: View>: View {
             Text(k.t).font(.system(size: 14)).lineLimit(1).strikethrough(fatta).foregroundStyle(fatta ? .secondary : .primary)
             Spacer(minLength: 0)
             if tardi && !fatta {
-                Text("in ritardo").font(.system(size: 11)).foregroundStyle(Color.jarvis(0xB91C1C, 0xF87171, scheme)).fixedSize()
+                Group { if grande { Text("in ritardo") } else { Image(systemName: "exclamationmark.circle").accessibilityLabel("In ritardo") } }
+                    .font(.system(size: grande ? 11 : 13)).foregroundStyle(Color.jarvis(0xB91C1C, 0xF87171, scheme)).fixedSize()
             } else if !k.h.isEmpty {
                 Text(k.h).font(.system(size: 12)).monospacedDigit().foregroundStyle(.secondary).fixedSize()
             }

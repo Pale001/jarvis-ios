@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-26-intel
+    runs-on: macos-26-intel   # i Mac arm64 gratuiti sono spesso tutti occupati
     steps:
       - uses: actions/checkout@v4
 
@@ -25,7 +25,9 @@ jobs:
         run: swiftc -o ap anteprima/main.swift Widget/Viste.swift Shared/WidgetData.swift Shared/AppGroup.swift && ./ap
 
       - name: Installa XcodeGen
-        run: brew install xcodegen
+        run: |
+          curl -sSfL -o xg.zip https://github.com/yonaskolb/XcodeGen/releases/download//xcodegen.zip
+          unzip -q xg.zip -d xg && echo "$PWD/xg/xcodegen/bin" >> "$GITHUB_PATH"
 
       - name: Genera il progetto Xcode
         run: xcodegen generate
