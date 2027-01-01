@@ -7,101 +7,166 @@ extension Color {
     }
 }
 
-/// Le quattro azioni rapide: ognuna apre Jarvis nel punto giusto.
+/// Le azioni rapide: ognuna apre Jarvis nel punto giusto.
 enum Azione: String, CaseIterable, Identifiable {
-    case task, nota, out, voce
+    case task, nota, out, voce, ev, focus
     var id: String { rawValue }
-    var nome: String { ["task": "Attività", "nota": "Nota", "out": "Spesa", "voce": "Voce"][rawValue]! }
-    var simbolo: String { ["task": "checkmark.circle", "nota": "square.and.pencil", "out": "eurosign.circle", "voce": "mic"][rawValue]! }
+    var nome: String { ["task": "Attività", "nota": "Nota", "out": "Spesa", "voce": "Voce", "ev": "Evento", "focus": "Focus"][rawValue]! }
+    var simbolo: String { ["task": "checkmark.circle", "nota": "square.and.pencil", "out": "eurosign.circle", "voce": "mic", "ev": "calendar.badge.plus", "focus": "timer"][rawValue]! }
     var url: URL { URL(string: "jarvis://nuovo/" + rawValue)! }
+    var urlLavoro: URL { URL(string: "jarvis://nuovo/" + rawValue + "?m=l")! }
 }
 
-struct IconaView: View {
-    let azione: Azione
-    var testo = true
-    @Environment(\.colorScheme) private var scheme
+/// Un giorno visto dal widget.
+struct Giorno {
+    var oggi: String                       // "2027-01-01"
+    var ora: String                        // "09:30"
+    var tasks: [WidgetData.Attivita] = []
+    var events: [WidgetData.Impegno] = []  // da oggi in poi, in ordine
+    var fatte: Set<String> = []
+    var avviso = ""                        // se il widget non può leggere i dati
+}
 
-    var body: some View {
-        VStack(spacing: 3) {
-            Image(systemName: azione.simbolo).font(.system(size: 20, weight: .medium))
-            if testo { Text(azione.nome).font(.system(size: 11, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8) }
-        }
-        .foregroundStyle(azione == .out ? Color.jarvis(0x047857, 0x34D399, scheme) : Color.jarvis(0x2563EB, 0x6E9BFF, scheme))
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+enum Testo {
+    static func data(_ d: String) -> Date? {
+        let p = d.split(separator: "-").compactMap { Int($0) }
+        return p.count == 3 ? Calendar(identifier: .gregorian).date(from: DateComponents(year: p[0], month: p[1], day: p[2])) : nil
+    }
+    static func formato(_ f: String, _ date: Date) -> String {
+        let x = DateFormatter()
+        x.locale = Locale(identifier: "it_IT")
+        x.calendar = Calendar(identifier: .gregorian)
+        x.dateFormat = f
+        return x.string(from: date)
+    }
+    /// «domani» oppure «mercoledì 6 gen»
+    static func quando(_ d: String, oggi: String) -> String {
+        guard let a = data(d), let b = data(oggi) else { return d }
+        let n = Calendar(identifier: .gregorian).dateComponents([.day], from: b, to: a).day ?? 0
+        return n == 1 ? "domani" : formato("EEEE d MMM", a)
     }
 }
 
-/// Un giorno visto dal widget, già filtrato.
-struct Giorno {
-    var titolo: String
-    var tasks: [WidgetData.Attivita]
-    var events: [WidgetData.Impegno]
-    var fatte: Set<String>
-    var oggi: String
-    var avviso = ""      // se il widget non può leggere le attività
+private func urlGiorno(_ d: String) -> URL { URL(string: "jarvis://giorno/" + d)! }
+
+/// Un impegno: pallino colorato, titolo e ora, come nel Calendario.
+struct ImpegnoView: View {
+    let e: WidgetData.Impegno
+    @Environment(\.colorScheme) private var scheme
+
+    private var colore: Color {
+        switch e.m {
+        case "l": return .jarvis(0x92580A, 0xFBBF24, scheme)
+        case "f": return .jarvis(0x0B6E99, 0x5AC8FA, scheme)
+        default: return .jarvis(0x2563EB, 0x6E9BFF, scheme)
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(systemName: e.m == "f" ? "star.circle.fill" : "circle.fill").font(.system(size: 13))
+            Text(e.t).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
+            Spacer(minLength: 0)
+            if !e.s.isEmpty { Text(e.s).font(.system(size: 11, weight: .medium)).monospacedDigit().fixedSize() }
+        }
+        .padding(.leading, 4).padding(.trailing, 8)
+        .frame(height: 22)
+        .foregroundStyle(colore)
+        .background(colore.opacity(scheme == .dark ? 0.2 : 0.14), in: Capsule())
+    }
 }
 
-struct OggiView<Spunta: View>: View {
+/// Come il Calendario di Apple: oggi a sinistra, i prossimi giorni con qualcosa a destra.
+struct CalendarioView: View {
     let giorno: Giorno
-    let grande: Bool
+    let altezza: CGFloat
+    @Environment(\.colorScheme) private var scheme
+
+    private var diOggi: [WidgetData.Impegno] { giorno.events.filter { $0.d == giorno.oggi && ($0.e.isEmpty || $0.e > giorno.ora) } }
+
+    private struct Gruppo: Identifiable { let id: String; var voci: [WidgetData.Impegno] }
+
+    /// Solo quello che ci sta tutto intero nell'altezza.
+    private var prossimi: [Gruppo] {
+        var left = altezza + 3, out: [Gruppo] = []
+        for e in giorno.events where e.d > giorno.oggi {
+            let nuovo = out.last?.id != e.d, costo: CGFloat = (nuovo ? 19 : 0) + 25
+            if left < costo { break }
+            left -= costo
+            if nuovo { out.append(Gruppo(id: e.d, voci: [e])) } else { out[out.count - 1].voci.append(e) }
+        }
+        return out
+    }
+
+    var body: some View {
+        let data = Testo.data(giorno.oggi) ?? Date(), posto = max(1, Int((altezza + 3 - 48) / 25)), g = prossimi
+        HStack(alignment: .top, spacing: 14) {
+            VStack(alignment: .leading, spacing: 3) {
+                Link(destination: urlGiorno(giorno.oggi)) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(Testo.formato("EEEE", data).uppercased()).font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Color.jarvis(0xD70015, 0xFF6961, scheme)).frame(height: 13)
+                        Text(Testo.formato("d", data)).font(.system(size: 32)).foregroundStyle(.primary).frame(height: 32)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 45, maxHeight: 45, alignment: .topLeading)
+                }
+                if !giorno.avviso.isEmpty {
+                    Text(giorno.avviso).font(.system(size: 12)).foregroundStyle(.secondary)
+                } else if diOggi.isEmpty {
+                    Text("Nessun impegno").font(.system(size: 12)).foregroundStyle(.secondary)
+                } else {
+                    ForEach(diOggi.prefix(posto)) { e in Link(destination: urlGiorno(e.d)) { ImpegnoView(e: e) } }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 3) {
+                if g.isEmpty && giorno.avviso.isEmpty { Text("Niente nei prossimi giorni").font(.system(size: 12)).foregroundStyle(.secondary) }
+                ForEach(g) { x in
+                    Text(Testo.quando(x.id, oggi: giorno.oggi).uppercased()).font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.85).frame(height: 16)
+                    ForEach(x.voci) { e in Link(destination: urlGiorno(e.d)) { ImpegnoView(e: e) } }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(height: altezza, alignment: .top)
+    }
+}
+
+/// Il widget grande per la pagina del lavoro: impegni, cose da fare e quattro pulsanti.
+struct LavoroView<Spunta: View>: View {
+    let giorno: Giorno
     @ViewBuilder let spunta: (WidgetData.Attivita, Bool) -> Spunta
     @Environment(\.colorScheme) private var scheme
-
-    private var maxTasks: Int { grande ? (giorno.events.isEmpty ? 8 : 9 - min(3, giorno.events.count) - 1) : 3 }
+    private let posto = 4
 
     var body: some View {
-        if grande {
-            VStack(alignment: .leading, spacing: 10) {
-                elenco
-                HStack(spacing: 8) { ForEach(Azione.allCases) { a in Link(destination: a.url) { IconaView(azione: a) } } }
-                    .frame(height: 54)
+        VStack(alignment: .leading, spacing: 0) {
+            CalendarioView(giorno: giorno, altezza: 120)
+            Divider().padding(.vertical, 8)
+            HStack {
+                Text("Da fare").font(.system(size: 13, weight: .semibold))
+                Spacer(minLength: 0)
+                if giorno.tasks.count > posto { Text("altre \(giorno.tasks.count - posto)").font(.system(size: 11.5)).foregroundStyle(.secondary) }
             }
-        } else {
-            HStack(spacing: 12) {
-                elenco
-                Grid(horizontalSpacing: 6, verticalSpacing: 6) {
-                    GridRow { tasto(.task); tasto(.nota) }
-                    GridRow { tasto(.out); tasto(.voce) }
-                }
-                .frame(width: 104)
+            if giorno.avviso.isEmpty && giorno.tasks.isEmpty {
+                Text("Niente da fare per lavoro.").font(.system(size: 12)).foregroundStyle(.secondary).padding(.top, 6)
             }
-        }
-    }
-
-    private func tasto(_ a: Azione) -> some View { Link(destination: a.url) { IconaView(azione: a) } }
-
-    private var elenco: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Link(destination: URL(string: "jarvis://oggi")!) {
-                HStack(spacing: 5) {
-                    Text(giorno.titolo).font(.system(size: 15, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
-                    Spacer(minLength: 0)
-                    if altre > 0 { Text("+\(altre)").font(.system(size: 12)).foregroundStyle(.secondary) }
+            ForEach(giorno.tasks.prefix(posto)) { riga($0) }
+            Spacer(minLength: 0)
+            HStack(spacing: 8) {
+                ForEach([Azione.task, .ev, .nota, .focus]) { a in
+                    Link(destination: a.urlLavoro) {
+                        VStack(spacing: 2) {
+                            Image(systemName: a.simbolo).font(.system(size: 17, weight: .medium)).frame(height: 20)
+                            Text(a.nome).font(.system(size: 10.5, weight: .medium))
+                        }
+                        .foregroundStyle(.primary)
+                        .frame(maxWidth: .infinity).frame(height: 44)
+                        .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                    }
                 }
             }
-            if !giorno.avviso.isEmpty {
-                Text(giorno.avviso).font(.system(size: 13)).foregroundStyle(.secondary)
-            } else if giorno.tasks.isEmpty && (!grande || giorno.events.isEmpty) {
-                if let e = giorno.events.first { riga(e) }
-                Text("Nessuna attività per oggi.").font(.system(size: 13)).foregroundStyle(.secondary)
-            } else {
-                if grande { ForEach(giorno.events.prefix(3)) { riga($0) } }
-                ForEach(giorno.tasks.prefix(maxTasks)) { riga($0) }
-            }
-            Spacer(minLength: 0)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var altre: Int { max(0, giorno.tasks.count - maxTasks) }
-
-    private func riga(_ e: WidgetData.Impegno) -> some View {
-        HStack(spacing: 8) {
-            RoundedRectangle(cornerRadius: 2).fill(Color.jarvis(0x2563EB, 0x6E9BFF, scheme)).frame(width: 3, height: 16).frame(width: 20)
-            Text(e.t).font(.system(size: 14)).lineLimit(1)
-            Spacer(minLength: 0)
-            if !e.s.isEmpty { Text(e.s).font(.system(size: 12)).monospacedDigit().foregroundStyle(.secondary) }
         }
     }
 
@@ -111,13 +176,11 @@ struct OggiView<Spunta: View>: View {
             spunta(k, fatta)
             Text(k.t).font(.system(size: 14)).lineLimit(1).strikethrough(fatta).foregroundStyle(fatta ? .secondary : .primary)
             Spacer(minLength: 0)
-            if tardi && !fatta {
-                Group { if grande { Text("in ritardo") } else { Image(systemName: "exclamationmark.circle").accessibilityLabel("In ritardo") } }
-                    .font(.system(size: grande ? 11 : 13)).foregroundStyle(Color.jarvis(0xB91C1C, 0xF87171, scheme)).fixedSize()
-            } else if !k.h.isEmpty {
-                Text(k.h).font(.system(size: 12)).monospacedDigit().foregroundStyle(.secondary).fixedSize()
-            }
+            Text(tardi ? "in ritardo" : k.d > giorno.oggi ? Testo.quando(k.d, oggi: giorno.oggi) : k.h)
+                .font(.system(size: 11.5)).monospacedDigit().fixedSize()
+                .foregroundStyle(tardi && !fatta ? Color.jarvis(0xB91C1C, 0xF87171, scheme) : Color.secondary)
         }
+        .frame(height: 29)
     }
 }
 

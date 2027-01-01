@@ -8,6 +8,7 @@ struct WidgetData: Codable {
         var d: String      // giorno, "2026-12-31"
         var h: String      // ora, "09:00" oppure vuota
         var p: Int         // priorità, da 1 a 4
+        var m: String?     // "p" personale, "l" lavoro
     }
     struct Impegno: Codable, Identifiable {
         var id: String
@@ -15,6 +16,7 @@ struct WidgetData: Codable {
         var d: String
         var s: String      // inizio, vuoto se dura tutto il giorno
         var e: String      // fine
+        var m: String?     // "p" personale, "l" lavoro, "f" festa
     }
     var tasks: [Attivita] = []
     var events: [Impegno] = []

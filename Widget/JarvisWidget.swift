@@ -18,85 +18,88 @@ struct SpuntaAttivita: AppIntent {
     }
 }
 
-struct OggiEntry: TimelineEntry {
+struct JarvisEntry: TimelineEntry {
     let date: Date
     let giorno: Giorno
 }
 
-struct OggiProvider: TimelineProvider {
-    func placeholder(in context: Context) -> OggiEntry { esempio }
+struct JarvisProvider: TimelineProvider {
+    let lavoro: Bool
 
-    func getSnapshot(in context: Context, completion: @escaping (OggiEntry) -> Void) {
+    func placeholder(in context: Context) -> JarvisEntry { esempio }
+
+    func getSnapshot(in context: Context, completion: @escaping (JarvisEntry) -> Void) {
         completion(context.isPreview && WidgetStore.load() == nil ? esempio : entry(Date()))
     }
 
     /// Una voce adesso, una quando finisce ogni impegno di oggi e una a mezzanotte, così il giorno cambia da solo.
-    func getTimeline(in context: Context, completion: @escaping (Timeline<OggiEntry>) -> Void) {
+    func getTimeline(in context: Context, completion: @escaping (Timeline<JarvisEntry>) -> Void) {
         let now = Date(), cal = Calendar.current
         let midnight = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: now))!
-        let today = Self.day(now)
+        let today = Testo.formato("yyyy-MM-dd", now)
         let ends = (WidgetStore.load()?.events ?? []).filter { $0.d == today && !$0.e.isEmpty }
             .compactMap { Self.time($0.e, on: now) }.filter { $0 > now && $0 < midnight }
         let dates = [now] + Set(ends).sorted() + [midnight]
         completion(Timeline(entries: dates.map(entry), policy: .after(midnight.addingTimeInterval(60))))
     }
 
-    private func entry(_ date: Date) -> OggiEntry {
-        let data = WidgetStore.load(), today = Self.day(date), now = Self.format("HH:mm", date)
-        return OggiEntry(date: date, giorno: Giorno(
-            titolo: Self.format("EEEE d MMMM", date).capitalizzata,
-            tasks: (data?.tasks ?? []).filter { $0.d <= today },
-            events: (data?.events ?? []).filter { $0.d == today && ($0.e.isEmpty || $0.e > now) },
-            fatte: Set(WidgetStore.done), oggi: today,
-            avviso: data != nil ? "" : AppGroup.isAvailable ? "Apri Jarvis una volta per vedere qui le attività." : "Qui le attività non si possono leggere. Le icone funzionano."))
+    private func entry(_ date: Date) -> JarvisEntry {
+        let data = WidgetStore.load()
+        return JarvisEntry(date: date, giorno: Giorno(
+            oggi: Testo.formato("yyyy-MM-dd", date), ora: Testo.formato("HH:mm", date),
+            tasks: (data?.tasks ?? []).filter { !lavoro || $0.m == "l" },
+            events: (data?.events ?? []).filter { !lavoro || $0.m != "p" },
+            fatte: Set(WidgetStore.done),
+            avviso: data != nil ? "" : AppGroup.isAvailable ? "Apri Jarvis una volta per vedere gli impegni." : "Il widget non riesce a leggere Jarvis."))
     }
 
-    private var esempio: OggiEntry {
-        let t = Self.day(Date())
-        return OggiEntry(date: Date(), giorno: Giorno(
-            titolo: "Oggi",
-            tasks: [.init(id: "1", t: "Chiamare Pepper", d: t, h: "10:00", p: 1), .init(id: "2", t: "Preparare la presentazione", d: t, h: "", p: 2),
-                    .init(id: "3", t: "Leggere 20 pagine", d: t, h: "", p: 4)],
-            events: [.init(id: "4", t: "Pranzo con Rhodey", d: t, s: "13:00", e: "14:00")], fatte: ["3"], oggi: t))
+    private var esempio: JarvisEntry {
+        let now = Date(), g = Testo.formato("yyyy-MM-dd", now)
+        let dom = Testo.formato("yyyy-MM-dd", Calendar.current.date(byAdding: .day, value: 1, to: now)!)
+        return JarvisEntry(date: now, giorno: Giorno(
+            oggi: g, ora: "08:00",
+            tasks: [.init(id: "1", t: "Revisione armatura", d: g, h: "09:00", p: 1, m: "l"), .init(id: "2", t: "Preparare la presentazione", d: dom, h: "", p: 2, m: "l")],
+            events: [.init(id: "3", t: "Riunione", d: g, s: "10:00", e: "11:00", m: "l")]
+                + (lavoro ? [] : [.init(id: "4", t: "Pranzo con Rhodey", d: g, s: "13:00", e: "14:00", m: "p")])
+                + [.init(id: "5", t: "Consiglio Stark", d: dom, s: "10:00", e: "11:00", m: "l")]))
     }
 
-    private static func format(_ f: String, _ date: Date) -> String {
-        let x = DateFormatter()
-        x.locale = Locale(identifier: "it_IT")
-        x.dateFormat = f
-        return x.string(from: date)
-    }
-    static func day(_ date: Date) -> String { format("yyyy-MM-dd", date) }
     private static func time(_ s: String, on date: Date) -> Date? {
         let p = s.split(separator: ":").compactMap { Int($0) }
         return p.count == 2 ? Calendar.current.date(bySettingHour: p[0], minute: p[1], second: 0, of: date) : nil
     }
 }
 
-private extension String {
-    var capitalizzata: String { prefix(1).uppercased() + dropFirst() }
-}
-
-struct OggiWidgetView: View {
-    let entry: OggiEntry
-    @Environment(\.widgetFamily) private var family
-
-    var body: some View {
-        OggiView(giorno: entry.giorno, grande: family == .systemLarge) { k, fatta in
-            Button(intent: SpuntaAttivita(id: k.id)) { Cerchio(priorita: k.p, fatta: fatta) }
-                .buttonStyle(.plain)
-                .accessibilityLabel((fatta ? "Rimetti da fare: " : "Fatta: ") + k.t)
+struct CalendarioWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "Calendario", provider: JarvisProvider(lavoro: false)) { e in
+            CalendarioView(giorno: e.giorno, altezza: 132)
+                .padding(.horizontal, 16)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .containerBackground(.background, for: .widget)
         }
-        .containerBackground(.background, for: .widget)
+        .configurationDisplayName("Calendario")
+        .description("Oggi con i suoi impegni a sinistra, i prossimi giorni a destra.")
+        .supportedFamilies([.systemMedium])
+        .contentMarginsDisabled()
     }
 }
 
-struct OggiWidget: Widget {
+struct LavoroWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "Oggi", provider: OggiProvider()) { OggiWidgetView(entry: $0) }
-            .configurationDisplayName("Oggi")
-            .description("Le attività di oggi da spuntare e le quattro icone rapide.")
-            .supportedFamilies([.systemMedium, .systemLarge])
+        StaticConfiguration(kind: "Lavoro", provider: JarvisProvider(lavoro: true)) { e in
+            LavoroView(giorno: e.giorno) { k, fatta in
+                Button(intent: SpuntaAttivita(id: k.id)) { Cerchio(priorita: k.p, fatta: fatta) }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel((fatta ? "Rimetti da fare: " : "Fatta: ") + k.t)
+            }
+            .padding(16)
+            .containerBackground(.background, for: .widget)
+        }
+        .configurationDisplayName("Lavoro")
+        .description("Solo impegni e attività di lavoro, da spuntare senza aprire Jarvis.")
+        .supportedFamilies([.systemLarge])
+        .contentMarginsDisabled()
     }
 }
 
@@ -152,7 +155,8 @@ struct IconaVoce: Widget { var body: some WidgetConfiguration { icona(.voce, "Ap
 @main
 struct JarvisWidgets: WidgetBundle {
     var body: some Widget {
-        OggiWidget()
+        CalendarioWidget()
+        LavoroWidget()
         IconaAttivita()
         IconaNota()
         IconaSpesa()
