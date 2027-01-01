@@ -181,6 +181,9 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDeleg
         case "barcode":
             JarvisBarcode.shared.scan(from: topViewController(), reply: replyHandler)
 
+        case "scrq":
+            replyHandler(["items": ScrittiQueue.drain()], nil)
+
         case "payq":
             replyHandler(["items": PayQueue.drain()], nil)
 

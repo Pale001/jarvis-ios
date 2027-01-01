@@ -204,7 +204,7 @@ body.fz .toast{background:#F4F4F5;color:#111113}
 <body>
 <div id="app">
   <main id="view" aria-live="polite"></main>
-  <p class="sample">Jarvis 7.9</p>
+  <p class="sample">Jarvis 8.0</p>
 </div>
 
 <button class="fab" id="fab" aria-label="Aggiungi: tocca per scegliere cosa, tieni premuto per parlare">
@@ -341,7 +341,8 @@ const CLAUDE_SC = 'Jarvis Claude';
 let claudeWait = null, dictCb = {};
 window.__jarvisURL = u => {
   let url; try { url = new URL(u); } catch (e) { return; }
-  if (url.host === 'nuovo') { const f = { task: QDO.task, nota: PDO.nota, out: PDO.out, voce: QDO.voce }[url.pathname.replace(/\W/g, '')]; if (f) setTimeout(() => { closeSheet(); f(); }, 0); return; }
+  if (url.host === 'nuovo') { const f = { task: QDO.task, ev: QDO.ev, nota: PDO.nota, out: PDO.out, voce: QDO.voce, focus: QDO.focus }[url.pathname.replace(/\W/g, '')], m = url.searchParams.get('m'); if (f) setTimeout(() => { closeSheet(); if (m === 'l' || m === 'p') S.mode = m; f(); }, 0); return; }
+  if (url.host === 'giorno') { const d = url.pathname.replace(/[^\d-]/g, ''); setTimeout(() => { closeSheet(); S.tab = 'cal'; if (/^\d{4}-\d\d-\d\d$/.test(d)) S.dayView = d; save(); render(); scrollTo(0, 0); }, 0); return; }
   if (url.host === 'oggi') { setTimeout(() => { closeSheet(); S.tab = 'att'; S.taskView = 'oggi'; save(); render(); scrollTo(0, 0); }, 0); return; }
   if (url.host === 'segna') { const t = (url.searchParams.get('testo') || '').slice(0, 300); setTimeout(() => openVoce(t), 0); return; }
   const w = claudeWait; claudeWait = null; if (!w) return;
@@ -2069,6 +2070,30 @@ function openZimp() { zImp = null; openSheet(`${sheetHead('Importa dalla banca')
 function zPrev() { const L = zImp.L, acc = zImp.acc, neg = zImp.neg; L.forEach(x => { if (x.pos) x.amount = Math.abs(x.amount) * (neg ? -1 : 1); x.dup = null; }); zMatch(L, acc); const N = L.filter(x => !x.dup), k = N.filter(x => zKnown(x.merchant, x.amount > 0)).length, ds = L.map(x => x.date).sort(); $('#zi-p').innerHTML = `<div class="card fm"><b style="font-weight:650">${!N.length ? 'Niente di nuovo' : N.length === 1 ? '1 movimento nuovo' : N.length + ' movimenti nuovi'}</b><span class="sm mut">Dal ${sD(ds[0])} al ${sD(ds[ds.length - 1])}. ${L.length - N.length ? (L.length - N.length === 1 ? '1 era già in Jarvis, lo salto.' : L.length - N.length + ' erano già in Jarvis, li salto.') : 'Nessun doppione.'}</span><label class="sm mut">Conto${zSel('zi-a', zAL(acc), acc)}</label>${L.some(x => x.pos) ? `<label class="row sp" style="min-height:44px"><span class="sm">Sono uscite</span><input type="checkbox" id="zi-n" class="swc" ${neg ? 'checked' : ''}></label>` : ''}${k ? `<label class="row sp" style="min-height:44px"><span class="sm">${k === 1 ? 'Conferma da solo quello che riconosco' : `Conferma da solo i ${k} che riconosco`}</span><input type="checkbox" id="zi-k" class="swc" ${zImp.k !== false ? 'checked' : ''}></label>` : ''}<div>${N.slice(0, 6).map(x => `<div class="row sp gl"><span style="overflow-wrap:anywhere">${esc(x.merchant)}<span class="xs mut" style="display:block">${sD(x.date)}, ${esc(fC(zCat(x.merchant, x.amount > 0)).name)}</span></span><span class="zam ${x.amount > 0 ? 'gup' : ''}">${zE(x.amount, 1)}</span></div>`).join('')}${N.length > 6 ? `<div class="sm mut" style="padding-top:8px">e altri ${N.length - 6}</div>` : ''}</div>${N.length ? '<button class="btn" data-z="igo">Importa</button>' : ''}</div>`; $('#zi-p').scrollIntoView({ block: 'nearest' }); }
 function zTake(R) { const L = zRead(R); if (!L.length) { $('#zi-p').innerHTML = '<p class="sm" style="color:var(--hot);margin:0">Non trovo date e importi. Controlla che sia l\'elenco dei movimenti.</p>'; return; } zImp = { L, acc: (zAcc().find(a => a.type === 'conto') || zAcc()[0]).id, neg: true }; zPrev(); }
 /* pagamenti messi in coda dal comando rapido mentre Jarvis era chiuso */
+/* Scritto dalla Home con Comandi rapidi, senza aprire Jarvis: entra alla prima apertura.
+   «domani» vale dal momento in cui l'hai scritto, non da quando apri. */
+function parseAt(txt, only, ts) {
+  const D = Date; class At extends D { constructor(...a) { if (a.length) super(...a); else super(ts); } static now() { return ts; } }
+  window.Date = At; try { return parse(txt, only); } finally { window.Date = D; }
+}
+function scrPut(x) {
+  const txt = String(x.text || '').trim(), ts = +x.at || Date.now(); if (!txt) return 0;
+  const m0 = S.mode; S.mode = x.m === 'l' ? 'l' : 'p';
+  try {
+    if (x.kind === 'nota') { const [t, ...b] = txt.split('\n'); newNote({ t: cap(t.trim()), b: b.join('\n').trim(), u: ts }); return 1; }
+    if (x.kind === 'spesa') {
+      const m = txt.match(/(?:€\s*)?(\d+(?:[.,]\d{3})*(?:[.,]\d{1,2})?)\s*(?:€|euro\b)?/i), n = m ? Math.abs(finNum(m[1])) : 0, w = new Date(ts);
+      const merchant = cap(zClean((m ? txt.replace(m[0], ' ') : txt).replace(/\s+/g, ' ').trim())) || 'Spesa';
+      finPut({ date: dkey(w), time: pad(w.getHours()) + ':' + pad(w.getMinutes()), amount: n ? -n : 0, merchant, catId: zCat(merchant, false), ...(n ? {} : { pending: true, note: 'Importo da completare' }) }); return 1;
+    }
+    const r = parseAt(txt, true, ts);
+    return applyParsed({ ...r, type: 'task', title: r.title || cap(txt) }) === false ? 0 : 1;
+  } finally { S.mode = m0; }
+}
+async function scrQueue() {
+  if (!NATIVE) return;
+  try { const r = await post({ type: 'scrq' }); let n = 0; (r && r.items || []).forEach(x => { n += scrPut(x); }); if (!n) return; save(); if (!sheetKind) render(); toast(n === 1 ? 'Salvata una cosa scritta dalla Home' : 'Salvate ' + n + ' cose scritte dalla Home'); } catch (e) {}
+}
 async function finQueue() { if (!NATIVE) return; try { const r = await post({ type: 'payq' }), L = (r && r.items || []).map(x => ({ date: zDate(x.date) || today(), time: x.time || '', amount: -Math.abs(finNum(x.amount)), merchant: zClean(x.merchant), src: 'applepay' })).map(x => isFinite(x.amount) && x.amount ? x : { ...x, amount: 0, note: 'Importo da completare' }).filter(x => x.amount || x.merchant); if (!L.length) return; L.forEach(x => finPut({ ...x, pending: true })); save(); if (!sheetKind) render(); toast(L.length === 1 ? 'Un pagamento da confermare in Finanze' : L.length + ' pagamenti da confermare in Finanze'); } catch (e) {} }
 /* ---- esportare ---- */
 const ZINS = `Mi aiuti a leggere le mie spese. Ti carico i file che esporto da Jarvis, la mia app: entrate e uscite per mese e per categoria, budget, spese fisse, conti.
@@ -2141,8 +2166,8 @@ document.addEventListener('submit', e => { const id = e.target.id, F = FN(), V =
   else if (id === 'zbu') { const c = fC(k), n = V('#zb-v'); c.budget = n ? Math.abs(finNum(n)) || '' : ''; zChk(); end('Salvato'); }
   else if (id === 'zca') { const o = { name: V('#zc-n'), icon: zCi, color: zCc, subs: [...new Set(V('#zc-s').split(',').map(x => cap(x.trim())).filter(Boolean))] }, c = F.cats.find(q => q.id === k); if (c) Object.assign(c, o); else F.cats.push({ id: uid(), budget: '', in: V('#zc-k') === '1', ...o }); save(); render(); openZcats(); }
 });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') { if (FN().opt.hs) { FN().opt.hide = true; save(); } } else { finRun(); finQueue(); } });
-setTimeout(() => { if (FN().opt.hs) FN().opt.hide = true; const n = finRun(); if (n || S.tab === 'fin') { save(); if (!sheetKind) render(); } finQueue(); }, 0);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') { if (FN().opt.hs) { FN().opt.hide = true; save(); } } else { finRun(); finQueue(); scrQueue(); } });
+setTimeout(() => { if (FN().opt.hs) FN().opt.hide = true; const n = finRun(); if (n || S.tab === 'fin') { save(); if (!sheetKind) render(); } finQueue(); scrQueue(); }, 0);
 /* ================= PASSI: li conta Salute, qui si leggono e si confrontano. S.passi = { goal, days:{ giorno:{s,km,m} }, at, rem }  (m = scritto a mano, Salute non lo tocca) ================= */
 const PS = () => { if (!S.passi) { S.passi = { goal: 8000, days: {}, at: 0 }; } return S.passi; };
 const psOf = d => (PS().days[d] || {}).s || 0, psN = v => Math.round(v).toLocaleString('it-IT', { useGrouping: 'always' }), psOn = () => !NATIVE || G().opt.hk;
@@ -2816,10 +2841,18 @@ function notifs() {
 let remT, remLast = {};
 /* widget sulla Home: riceve attività e impegni dei prossimi giorni, e restituisce quelle spuntate da lì */
 let wgT = 0, wgLast = '';
-function wgPush() { clearTimeout(wgT); wgT = setTimeout(() => {
-  const t = today(), end = addDays(t, 6), c = x => String(x || '').slice(0, 120), ts = S.tasks.filter(k => !k.done && k.d && k.d <= end && !S.projArch.includes(k.prj)).sort((a, b) => a.d === b.d ? dayCmp(a, b) : a.d === t ? -1 : b.d === t ? 1 : a.d.localeCompare(b.d)).slice(0, 60).map(k => ({ id: k.id, t: c(k.t), d: k.d, h: k.h || '', p: +k.p || 4 }));
-  const ev = Array.from({ length: 7 }, (_, i) => addDays(t, i)).flatMap(d => evOn(d, 1).map((e, i) => ({ id: d + i + e.id, t: c(e.t), d, s: e.all ? '' : e.s || '', e: e.all ? '' : e.e || '' })).sort((a, b) => a.s.localeCompare(b.s))).slice(0, 60);
-  const j = JSON.stringify({ tasks: ts, events: ev }); if (j === wgLast) return; wgLast = j; post({ type: 'widget', data: j }).then(r => { S.wgOk = r && r.ok ? 1 : 0; }).catch(() => { wgLast = ''; }); }, 400); }
+/* feste nazionali, per il widget */
+function festa(d) {
+  const F = { '01-01': 'Capodanno', '01-06': 'Epifania', '04-25': 'Festa della Liberazione', '05-01': 'Festa del lavoro', '06-02': 'Festa della Repubblica', '08-15': 'Ferragosto', '10-04': 'San Francesco', '11-01': 'Ognissanti', '12-08': 'Immacolata', '12-25': 'Natale', '12-26': 'Santo Stefano' }, n = F[d.slice(5)]; if (n) return n;
+  const y = +d.slice(0, 4), a = y % 19, b = Math.floor(y / 100), c = y % 100, h = (19 * a + b - (b >> 2) - Math.floor((b - Math.floor((b + 8) / 25) + 1) / 3) + 15) % 30, l = (32 + 2 * (b % 4) + 2 * (c >> 2) - h - c % 4) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451), q = h + l - 7 * m + 114, p = y + '-' + pad(Math.floor(q / 31)) + '-' + pad(q % 31 + 1);
+  return d === p ? 'Pasqua' : d === addDays(p, 1) ? 'Pasquetta' : '';
+}
+function wgData() {
+  const t = today(), end = addDays(t, 6), c = x => String(x || '').slice(0, 120), ts = S.tasks.filter(k => !k.done && k.d && k.d <= end && !S.projArch.includes(k.prj)).sort((a, b) => a.d === b.d ? dayCmp(a, b) : a.d === t ? -1 : b.d === t ? 1 : a.d.localeCompare(b.d)).slice(0, 80).map(k => ({ id: k.id, t: c(k.t), d: k.d, h: k.h || '', p: +k.p || 4, m: k.m || 'p' }));
+  const ev = Array.from({ length: 45 }, (_, i) => addDays(t, i)).flatMap(d => { const f = festa(d); return (f ? [{ id: d + 'f', t: f, d, s: '', e: '', m: 'f' }] : []).concat(evOn(d, 1).map((e, i) => ({ id: d + i + e.id, t: c(e.t), d, s: e.all ? '' : e.s || '', e: e.all ? '' : e.e || '', m: e.m || 'p' })).sort((a, b) => a.s.localeCompare(b.s))); }).slice(0, 100);
+  return { tasks: ts, events: ev };
+}
+function wgPush() { clearTimeout(wgT); wgT = setTimeout(() => { const j = JSON.stringify(wgData()); if (j === wgLast) return; wgLast = j; post({ type: 'widget', data: j }).then(r => { S.wgOk = r && r.ok ? 1 : 0; }).catch(() => { wgLast = ''; }); }, 400); }
 async function wgPull() { if (!NATIVE) return; try { const r = await post({ type: 'wdone' }), L = (r && r.ids || []).map(i => S.tasks.find(k => k.id === i)).filter(k => k && !k.done); if (!L.length) return; L.forEach(completeTask); save(); if (!sheetKind) render(); toast(L.length === 1 ? 'Fatta dal widget: ' + L[0].t : L.length + ' attività fatte dal widget'); } catch (e) {} }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { wgPull(); if (NATIVE) wgPush(); } });
 function syncRem() {
